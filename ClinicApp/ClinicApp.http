@@ -1,0 +1,11 @@
+@ClinicApp_HostAddress = http://localhost:5010
+
+GET {{ClinicApp_HostAddress}}/appointments/
+Accept: application/json
+
+###
+
+GET {{ClinicApp_HostAddress}}/appointments/6
+Accept: application/json
+
+###
