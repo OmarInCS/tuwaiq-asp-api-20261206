@@ -22,3 +22,12 @@ Content-Type: application/json
 
 ###
 
+PATCH {{ClinicApp_HostAddress}}/appointments/5
+Accept: application/json
+Content-Type: application/json
+
+{
+    "status": "Cancelled"
+}
+
+###
