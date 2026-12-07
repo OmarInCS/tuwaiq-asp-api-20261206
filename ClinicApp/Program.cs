@@ -24,9 +24,30 @@ app.MapGet("/appointments", () =>
 });
 
 
-app.MapGet("/appointments/{id}", (int id) =>
+app.MapGet("/appointments/{id:int}", (int id) =>
 {
-    return Data.Appointments.SingleOrDefault(a => a.Id == id);
+    var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);
+
+    if (fromDB == null)
+    {
+        return Results.NotFound();
+    }
+
+    return Results.Ok(fromDB);
+});
+
+
+app.MapPost("/appointments", (Appointment fromReq) =>
+{
+    var newId = Data.Appointments.Max(a => a.Id) + 1;
+
+    fromReq.Id = newId;
+    fromReq.Status = "Scheduled";
+
+    Data.Appointments.Add(fromReq);
+
+
+    return Results.Created($"/appointments/{newId}", fromReq);
 });
 
 

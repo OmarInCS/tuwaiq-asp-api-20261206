@@ -5,7 +5,20 @@ Accept: application/json
 
 ###
 
-GET {{ClinicApp_HostAddress}}/appointments/6
+GET {{ClinicApp_HostAddress}}/appointments/7
 Accept: application/json
 
 ###
+
+POST {{ClinicApp_HostAddress}}/appointments/
+Accept: application/json
+Content-Type: application/json
+
+{
+    "doctorId": 101,
+    "patientId": 1111,
+    "scheduledAt": "2026-12-10T16:00"
+}
+
+###
+
