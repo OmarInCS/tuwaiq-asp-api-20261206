@@ -3,7 +3,7 @@
 namespace ClinicApp.DTOs
 {
 
-    class AppointmentUpdateDto
+    public class AppointmentUpdateDto
     {
         public DateTime? ScheduledAt { get; set; }
 

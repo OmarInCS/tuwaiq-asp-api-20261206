@@ -3,7 +3,7 @@ using ClinicApp.DTOs;
 namespace ClinicApp.Models
 {
 
-    class Appointment
+    public class Appointment
     {
         public int Id { get; set; }
 

@@ -3,7 +3,7 @@
 namespace ClinicApp.DTOs
 {
 
-    class AppointmentReadDto
+    public class AppointmentReadDto
     {
         public int Id { get; set; }
 

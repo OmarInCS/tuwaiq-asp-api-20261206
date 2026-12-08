@@ -5,7 +5,7 @@ using ClinicApp.Models;
 namespace ClinicApp.Models
 {
 
-    class Data
+    public class Data
     {
         public static List<Appointment> Appointments { get; set; } = [
             new Appointment

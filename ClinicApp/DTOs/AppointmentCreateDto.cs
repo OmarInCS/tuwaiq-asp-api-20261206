@@ -5,7 +5,7 @@ using ClinicApp.Models;
 namespace ClinicApp.DTOs
 {
 
-    class AppointmentCreateDto
+    public class AppointmentCreateDto
     {
 
         public int DoctorId { get; set; }

@@ -1,12 +1,18 @@
 using ClinicApp.Models;
 using Scalar.AspNetCore;
 using ClinicApp.DTOs;
+using ClinicApp.Services;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+
+// DI Container
+builder.Services.AddSingleton<AppointmentService>();
+
 
 var app = builder.Build();
 
@@ -21,54 +27,42 @@ app.UseHttpsRedirection();
 
 
 
-app.MapGet("/appointments", () =>
+app.MapGet("/appointments", (AppointmentService service) =>
 {
-    return Data.Appointments.Select(a => a.ToReadDto()).ToList();
+    return service.GetMany();
 });
 
 
-app.MapGet("/appointments/{id:int}", (int id) =>
+app.MapGet("/appointments/{id:int}", (int id, AppointmentService service) =>
 {
-    var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);
+    var dto = service.GetOne(id);
 
-    if (fromDB == null)
+    if (dto == null)
     {
         return Results.NotFound();
     }
 
-    return Results.Ok(fromDB.ToReadDto());
+    return Results.Ok(dto);
 });
 
 
-app.MapPost("/appointments", (AppointmentCreateDto fromReq) =>
+app.MapPost("/appointments", (AppointmentCreateDto fromReq, AppointmentService service) =>
 {
-    var newId = Data.Appointments.Max(a => a.Id) + 1;
-
-    var toDB = fromReq.ToModel();
-    toDB.Id = newId;
-    toDB.Status = "Scheduled";
-
-    Data.Appointments.Add(toDB);
-
-
-    return Results.Created($"/appointments/{newId}", toDB.ToReadDto());
+    var dto = service.Create(fromReq);
+    return Results.Created($"/appointments/{dto.Id}", dto);
 });
 
 
-app.MapPatch("/appointments/{id:int}", (int id, AppointmentUpdateDto fromReq) =>
+app.MapPatch("/appointments/{id:int}", (int id, AppointmentUpdateDto fromReq, AppointmentService service) =>
 {
-    var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);
+    var dto = service.Update(id, fromReq);
 
-    if (fromDB == null)
+    if (dto == null)
     {
         return Results.NotFound();
     }
 
-    
-    fromDB.Status = fromReq.Status ?? fromDB.Status;    
-    fromDB.ScheduledAt = fromReq.ScheduledAt ?? fromDB.ScheduledAt;
-
-    return Results.Ok(fromDB.ToReadDto());
+    return Results.Ok(dto);
 });
 
 
