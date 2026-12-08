@@ -1,4 +1,4 @@
-
+using ClinicApp.DTOs;
 
 namespace ClinicApp.Models
 {
@@ -14,6 +14,19 @@ namespace ClinicApp.Models
         public DateTime ScheduledAt { get; set; }
 
         public string Status { get; set; } = "Scheduled";
+
+
+        public AppointmentReadDto ToReadDto()
+        {
+            return new AppointmentReadDto
+            {
+                Id = Id,
+                DoctorId = DoctorId,
+                PatientId = PatientId,
+                ScheduledAt = ScheduledAt,
+                Status = Status,
+            };
+        }
     }
     
 }

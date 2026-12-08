@@ -1,5 +1,6 @@
 using ClinicApp.Models;
 using Scalar.AspNetCore;
+using ClinicApp.DTOs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,7 +23,7 @@ app.UseHttpsRedirection();
 
 app.MapGet("/appointments", () =>
 {
-    return Data.Appointments;
+    return Data.Appointments.Select(a => a.ToReadDto()).ToList();
 });
 
 
@@ -35,25 +36,26 @@ app.MapGet("/appointments/{id:int}", (int id) =>
         return Results.NotFound();
     }
 
-    return Results.Ok(fromDB);
+    return Results.Ok(fromDB.ToReadDto());
 });
 
 
-app.MapPost("/appointments", (Appointment fromReq) =>
+app.MapPost("/appointments", (AppointmentCreateDto fromReq) =>
 {
     var newId = Data.Appointments.Max(a => a.Id) + 1;
 
-    fromReq.Id = newId;
-    fromReq.Status = "Scheduled";
+    var toDB = fromReq.ToModel();
+    toDB.Id = newId;
+    toDB.Status = "Scheduled";
 
-    Data.Appointments.Add(fromReq);
+    Data.Appointments.Add(toDB);
 
 
-    return Results.Created($"/appointments/{newId}", fromReq);
+    return Results.Created($"/appointments/{newId}", toDB.ToReadDto());
 });
 
 
-app.MapPatch("/appointments/{id:int}", (int id, Appointment fromReq) =>
+app.MapPatch("/appointments/{id:int}", (int id, AppointmentUpdateDto fromReq) =>
 {
     var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);
 
@@ -62,17 +64,11 @@ app.MapPatch("/appointments/{id:int}", (int id, Appointment fromReq) =>
         return Results.NotFound();
     }
 
-    if (fromReq.Status != "")
-    {
-        fromDB.Status = fromReq.Status;    
-    }
     
-    if (fromReq.ScheduledAt != DateTime.MinValue)
-    {
-        fromDB.ScheduledAt = fromReq.ScheduledAt;
-    }
+    fromDB.Status = fromReq.Status ?? fromDB.Status;    
+    fromDB.ScheduledAt = fromReq.ScheduledAt ?? fromDB.ScheduledAt;
 
-    return Results.Ok(fromDB);
+    return Results.Ok(fromDB.ToReadDto());
 });
 
 
