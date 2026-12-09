@@ -1,5 +1,6 @@
 
 
+using System.ComponentModel.DataAnnotations;
 using ClinicApp.Models;
 
 namespace ClinicApp.DTOs
@@ -7,9 +8,10 @@ namespace ClinicApp.DTOs
 
     public class AppointmentCreateDto
     {
-
+        [Range(100, int.MaxValue, ErrorMessage = "DoctorId field values is out of range (min 100)")]
         public int DoctorId { get; set; }
 
+        [Range(1000, int.MaxValue)]
         public int PatientId { get; set; }
 
         public DateTime ScheduledAt { get; set; }

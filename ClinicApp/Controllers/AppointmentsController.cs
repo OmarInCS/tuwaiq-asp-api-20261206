@@ -1,6 +1,7 @@
 using ClinicApp.DTOs;
 using ClinicApp.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ClinicApp.Controllers
@@ -43,8 +44,16 @@ namespace ClinicApp.Controllers
 
         [HttpPost]
         [ProducesResponseType<AppointmentReadDto>(StatusCodes.Status201Created)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         public ActionResult Create([FromBody] AppointmentCreateDto fromReq)
         {
+            if (fromReq.ScheduledAt < DateTime.Now)
+            {
+                ModelState.AddModelError(nameof(fromReq.ScheduledAt), "Schedule date can't be a past date");
+                return ValidationProblem(ModelState);
+            }
+
+
             var dto = service.Create(fromReq);
             return Created($"/appointments/{dto.Id}", dto);
         }
@@ -53,8 +62,15 @@ namespace ClinicApp.Controllers
         [HttpPatch("{id:int}")]
         [ProducesResponseType<AppointmentReadDto>(StatusCodes.Status200OK)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         public ActionResult Update(int id, AppointmentUpdateDto fromReq)
         {
+            if (fromReq.ScheduledAt < DateTime.Now)
+            {
+                ModelState.AddModelError(nameof(fromReq.ScheduledAt), "Schedule date can't be a past date");
+                return ValidationProblem(ModelState);
+            }
+
             var dto = service.Update(id, fromReq);
 
             if (dto == null)
