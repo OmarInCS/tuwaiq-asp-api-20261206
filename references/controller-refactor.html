@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moving endpoints to a controller</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #14263a;
+      --muted: #506078;
+      --accent: #075d53;
+      --paper: #f5f3ee;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 1360px; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    h1 { font-size: clamp(1.75rem, 4vw, 2.8rem); letter-spacing: -.04em; line-height: 1.08; margin: 0 0 .45rem; }
+    h2, p { margin: 0; }
+    header p, .status { color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 1.25rem 0 .7rem; }
+    button {
+      font: inherit; font-size: .875rem; font-weight: 650; color: var(--ink);
+      border: 1px solid #c7cfd4; border-radius: .55rem; background: white; padding: .45rem .8rem; cursor: pointer;
+    }
+    button:focus-visible, .code:focus-visible { outline: 3px solid #3686d0; outline-offset: 2px; }
+    button:disabled { opacity: .48; cursor: default; }
+    #play { background: var(--accent); color: white; min-width: 6.5rem; border-color: transparent; }
+    .status { margin-inline-start: auto; font-size: .85rem; font-variant-numeric: tabular-nums; }
+    .chapters { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
+    .chapters button { font-size: .78rem; padding: .32rem .63rem; }
+    .chapters [aria-current="step"] { color: var(--accent); background: #dcefe8; border-color: #87b8a9; }
+    .caption {
+      background: white; border: 1px solid #dce3e5; border-radius: .75rem;
+      border-inline-start: 4px solid var(--accent); padding: .75rem 1rem; min-height: 6.4rem; margin-bottom: .85rem;
+    }
+    .caption h2 { font-size: 1rem; margin-bottom: .2rem; }
+    .caption p { color: var(--muted); max-width: 85ch; font-size: .94rem; }
+    .caption p[dir="rtl"] { margin-left: auto; }
+    .editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+    .editor { border-radius: .8rem; min-width: 0; overflow: hidden; border: 1px solid #2b4156; background: #111e2d; color: #dce7f4; }
+    .file-bar { background: #1b2d40; padding: .55rem .8rem; display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
+    .file-bar h2 { font: 650 .9rem/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    .tag { color: #bdd6ee; font-size: .72rem; text-align: end; }
+    .code { height: clamp(19rem, 49vh, 38rem); overflow: auto; overscroll-behavior: contain; margin: 0; padding: .6rem 0; }
+    .code code { display: block; min-width: max-content; font: .85rem/1.52 Consolas, "Liberation Mono", monospace; }
+    .line { display: block; min-height: 1.52em; padding: 0 .75rem 0 0; border-inline-start: 3px solid transparent; }
+    .line::before {
+      content: attr(data-number); display: inline-block; width: 3.15em; padding-inline-end: .95em;
+      text-align: right; color: #8ba3ba; user-select: none;
+    }
+    .keyword { color: #d2b2ff; }
+    .string { color: #f6d18a; }
+    .comment { color: #a0b5c8; }
+    .focus { background: #243e5b; border-color: #78baff; }
+    .added { background: #164337; border-color: #74d5ad; }
+    .editing { background: #192c3f; border-color: #52769b; }
+    .awaiting-copy { visibility: hidden; }
+    .token-insert { background: #24604c; color: #e7fff2; border-radius: .15em; }
+    .token-delete { background: #783747; color: #ffe9ee; border-radius: .15em; text-decoration: line-through; }
+    .removing { background: #552c3c; border-color: #ee8a9d; text-decoration: line-through; }
+    .pending { display: grid; place-items: center; min-height: clamp(19rem, 49vh, 38rem); color: #a8bacd; padding: 1rem; text-align: center; }
+    .arrive { animation: appear .65s ease-out both; }
+    .transfer {
+      position: fixed; inset: 0 auto auto 0; z-index: 2; pointer-events: none;
+      border: 1px solid #8fe3ca; border-radius: .55rem; padding: .42rem .7rem;
+      background: #0d544a; color: white; font: 700 .8rem/1.4 system-ui, sans-serif;
+      box-shadow: 0 .4rem 1.2rem #07152350;
+    }
+    [hidden] { display: none !important; }
+    @keyframes appear { from { opacity: .2; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+    @media (max-width: 730px) {
+      .editors { grid-template-columns: 1fr; }
+      .code, .pending { height: 15.5rem; min-height: 15.5rem; }
+      .status { margin-inline-start: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .arrive { animation: none; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Moving endpoints to a controller</h1>
+      <p>Watch four appointment handlers move out of <code>Program.cs</code>.</p>
+    </header>
+
+    <div class="controls" aria-label="Animation controls">
+      <button id="play" type="button">Play</button>
+      <button id="previous" type="button">Back</button>
+      <button id="next" type="button">Next</button>
+      <button id="restart" type="button">Restart</button>
+      <span id="status" class="status"></span>
+    </div>
+    <nav class="chapters" id="chapters" aria-label="Jump to a chapter"></nav>
+
+    <section class="caption" aria-live="polite" aria-atomic="true">
+      <h2 id="step-title"></h2>
+      <p id="step-text" lang="ar" dir="rtl"></p>
+    </section>
+
+    <div class="editors">
+      <section class="editor" aria-labelledby="program-name">
+        <div class="file-bar"><h2 id="program-name">Program.cs</h2><span class="tag" id="left-tag"></span></div>
+        <pre class="code" tabindex="0"><code id="program"></code></pre>
+      </section>
+      <section class="editor" aria-labelledby="controller-name">
+        <div class="file-bar"><h2 id="controller-name">AppointmentsController.cs</h2><span class="tag" id="right-tag"></span></div>
+        <div class="pending" id="pending">The controller file will appear here.</div>
+        <pre class="code" id="controller-pane" tabindex="0" hidden><code id="controller"></code></pre>
+      </section>
+    </div>
+    <noscript>Enable JavaScript to play or step through the refactor.</noscript>
+  </main>
+  <script id="snapshots" type="application/json">{"programTop":"using ClinicApp.Models;\nusing Scalar.AspNetCore;\nusing ClinicApp.DTOs;\nusing ClinicApp.Services;\nusing Microsoft.AspNetCore.Mvc;\n\nvar builder = WebApplication.CreateBuilder(args);\n\n// Add services to the container.\n// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi\nbuilder.Services.AddOpenApi();\n\n// DI Container\nbuilder.Services.AddSingleton\u003cAppointmentService>();\n\n\nvar app = builder.Build();\n\n// Configure the HTTP request pipeline.\nif (app.Environment.IsDevelopment())\n{\n    app.MapOpenApi();\n    app.MapScalarApiReference();\n}\n\napp.UseHttpsRedirection();\n\n\n\n","original":["app.MapGet(\"/appointments\", (AppointmentService service) =>\n{\n    return service.GetMany();\n});","app.MapGet(\"/appointments/{id:int}\", (int id, AppointmentService service) =>\n{\n    var dto = service.GetOne(id);\n\n    if (dto == null)\n    {\n        return Results.NotFound();\n    }\n\n    return Results.Ok(dto);\n});","app.MapPost(\"/appointments\", (AppointmentCreateDto fromReq, AppointmentService service) =>\n{\n    var dto = service.Create(fromReq);\n    return Results.Created($\"/appointments/{dto.Id}\", dto);\n});","app.MapPatch(\"/appointments/{id:int}\", (int id, AppointmentUpdateDto fromReq, AppointmentService service) =>\n{\n    var dto = service.Update(id, fromReq);\n\n    if (dto == null)\n    {\n        return Results.NotFound();\n    }\n\n    return Results.Ok(dto);\n});"],"programBottom":"app.Run();\n\n\n","finalProgram":"using ClinicApp.Models;\nusing Scalar.AspNetCore;\nusing ClinicApp.DTOs;\nusing ClinicApp.Services;\nusing Microsoft.AspNetCore.Mvc;\n\nvar builder = WebApplication.CreateBuilder(args);\n\n// Add services to the container.\n// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi\nbuilder.Services.AddOpenApi();\nbuilder.Services.AddControllers();\n\n// DI Container\nbuilder.Services.AddSingleton\u003cAppointmentService>();\n\n\nvar app = builder.Build();\n\n// Configure the HTTP request pipeline.\nif (app.Environment.IsDevelopment())\n{\n    app.MapOpenApi();\n    app.MapScalarApiReference();\n}\n\napp.UseHttpsRedirection();\n\napp.MapControllers();\n\n\napp.Run();\n\n\n","controllerTop":"using ClinicApp.DTOs;\nusing ClinicApp.Services;\nusing Microsoft.AspNetCore.Http;\nusing Microsoft.AspNetCore.Mvc;\n\nnamespace ClinicApp.Controllers\n{\n    [Route(\"api/[controller]\")]\n    [ApiController]\n    public class AppointmentsController : ControllerBase\n    {\n        private readonly AppointmentService service;\n\n        public AppointmentsController(AppointmentService service)\n        {\n            this.service = service;\n        }\n\n\n","actions":["        [HttpGet]\n        public ActionResult GetMany() {\n            return Ok(service.GetMany());\n        }","        [HttpGet(\"{id:int}\")]\n        public ActionResult GetOne(int id)\n        {\n            var dto = service.GetOne(id);\n\n            if (dto == null)\n            {\n                return NotFound();\n            }\n\n            return Ok(dto);\n        }","        [HttpPost]\n        public ActionResult Create(AppointmentCreateDto fromReq)\n        {\n            var dto = service.Create(fromReq);\n            return Created($\"/appointments/{dto.Id}\", dto);\n        }","        [HttpPatch(\"{id:int}\")]\n        public ActionResult Update(int id, AppointmentUpdateDto fromReq)\n        {\n            var dto = service.Update(id, fromReq);\n\n            if (dto == null)\n            {\n                return NotFound();\n            }\n\n            return Ok(dto);\n        }"],"controllerBottom":"\n    }\n}\n"}</script>
+  <script>
+    const source = JSON.parse(document.getElementById("snapshots").textContent);
+    const handlers = [
+      {
+        label: "GET list", route: "GET /appointments", name: "GetMany",
+        explanation: "استبدل |MapGet| بـ |[HttpGet]| وحوّل تعبير لامبدا إلى الدالة |GetMany()|. استخدم الخدمة اللي استلمها الـ controller في الـ constructor، ورجّع القائمة باستخدام |Ok(...)|."
+      },
+      {
+        label: "GET by ID", route: "GET /appointments/{id:int}", name: "GetOne",
+        explanation: "انقل جزء المسار الخاص بالمعرّف إلى |[HttpGet(\"{id:int}\")]|. احتفظ بـ |int id| وبنفس منطق البحث، واستخدم |NotFound()| و|Ok(dto)| من الـ controller."
+      },
+      {
+        label: "POST", route: "POST /appointments", name: "Create",
+        explanation: "استخدم |[HttpPost]| واحتفظ بالباراميتر |AppointmentCreateDto fromReq|. مع |[ApiController]|، ‏ASP.NET Core بيستنتج إن الـ DTO جاي من جسم الطلب بصيغة JSON. استبدل |Results.Created(...)| بـ |Created(...)| من الـ controller."
+      },
+      {
+        label: "PATCH", route: "PATCH /appointments/{id:int}", name: "Update",
+        explanation: "استخدم |[HttpPatch(\"{id:int}\")]|. قيمة |id| بتيجي من المسار، وبيانات |AppointmentUpdateDto| بتيجي من جسم الطلب بصيغة JSON. احتفظ بمنطق التحديث وبالاستجابتين |404| و|200|."
+      }
+    ];
+
+    const steps = [
+      {
+        kind: "before", chapter: "Before", duration: 6500,
+        title: "Start with the minimal API",
+        text: "الدوال الأربع اللي بتتعامل مع طلبات المواعيد موجودة في |Program.cs|. مرّر في اللوحة اللي على الشمال علشان تشوف الملف الأصلي."
+      },
+      {
+        kind: "shell", chapter: "New controller", duration: 8500,
+        title: "Create AppointmentsController.cs",
+        text: "خلّي الـ controller يرث من |ControllerBase|، وضيف |[ApiController]| والمسار المشترك |/api/appointments|. مرّر |AppointmentService| للـ constructor مرة واحدة علشان كل الدوال تقدر تستخدمها."
+      }
+    ];
+
+    handlers.forEach((handler, index) => {
+      steps.push(
+        { kind: "find", index, chapter: handler.label, duration: 5500,
+          title: "Find " + handler.label, text: "الكود الملوّن هو اللي بيتعامل مع الطلب |" + handler.route + "|. هننقل الكود كله، بما فيه المسار وطريقة إرجاع الاستجابة." },
+        { kind: "copy", index, duration: 5500,
+          title: "Copy " + handler.label, text: "انسخ الكود إلى ملف الـ controller. النسخة الأصلية لسه موجودة في |Program.cs|، وهنعدّل النسخة الجديدة في الخطوات الجاية." },
+        { kind: "remove", index, duration: 4500,
+          title: "Remove the original " + handler.label + " handler", text: "الكود المشطوب هو النسخة الأصلية. بعد ما النسخة الجديدة وصلت للوحة اللي على اليمين، احذف الكود المشطوب من |Program.cs|." },
+        { kind: "edit", index, duration: 9300,
+          title: "Rewrite the draft as " + handler.name + "()", text: handler.explanation }
+      );
+    });
+    steps.push(
+      {
+        kind: "register", chapter: "Wire up", duration: 6500,
+        title: "Register controller support",
+        text: "ضيف |builder.Services.AddControllers()| قبل |builder.Build()| علشان ASP.NET Core يقدر يكتشف الـ controllers وينشئها وقت الحاجة."
+      },
+      {
+        kind: "finish", duration: 7000,
+        title: "Map the controller endpoints",
+        text: "ضيف |app.MapControllers()| قبل |app.Run()|. دلوقتي ASP.NET Core بيربط الدوال الأربع بمساراتها تحت |/api/appointments| حسب الـ attributes."
+      }
+    );
+
+    const byId = id => document.getElementById(id);
+    const playButton = byId("play");
+    const previousButton = byId("previous");
+    const nextButton = byId("next");
+    const programCode = byId("program");
+    const controllerCode = byId("controller");
+    const controllerPane = byId("controller-pane");
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const chapterButtons = [];
+    let position = 0;
+    let playing = false;
+    let timer;
+    let transfer;
+    let transferAnimation;
+    let editTimer;
+    let nextEditFrame;
+    const editLeadIn = 550;
+    const tokenDelay = 200;
+
+    function codeSection(value, style = "", mark) {
+      return { value, style, mark };
+    }
+
+    function programSections(step) {
+      if (step.kind === "register" || step.kind === "finish") {
+        return source.finalProgram.split(/(builder\.Services\.AddControllers\(\);|app\.MapControllers\(\);\n)/)
+          .map((part, index) => {
+            if (index === 3 && step.kind === "register") return codeSection("");
+            return codeSection(part, index === (step.kind === "register" ? 1 : 3) ? "added" : "");
+          });
+      }
+      const index = step.index ?? 0;
+      const first = index + (step.kind === "edit" ? 1 : 0);
+      return [
+        codeSection(source.programTop),
+        ...source.original.slice(first).flatMap((handler, offset) => {
+          const active = offset === 0 && ["before", "find", "copy", "remove", "edit"].includes(step.kind);
+          return [codeSection(handler, active && step.kind !== "edit" ? (step.kind === "remove" ? "removing" : "focus") : ""), codeSection("\n\n\n")];
+        }),
+        codeSection(source.programBottom)
+      ];
+    }
+
+    function draftFor(index) {
+      return source.original[index].split("\n").map(line => line ? "        " + line : "").join("\n");
+    }
+
+    function controllerSections(step, editFrame) {
+      const end = ["register", "finish"].includes(step.kind) ? handlers.length : (step.index ?? 0);
+      const sections = [codeSection(source.controllerTop, step.kind === "shell" ? "added" : "")];
+      source.actions.slice(0, end).forEach((action, index) => {
+        if (index > 0) sections.push(codeSection("\n\n\n"));
+        sections.push(codeSection(action));
+      });
+      if (["copy", "remove", "edit"].includes(step.kind)) {
+        if (end > 0) sections.push(codeSection("\n\n\n"));
+        if (step.kind === "copy") sections.push(codeSection(draftFor(step.index), "awaiting-copy"));
+        if (step.kind === "remove") sections.push(codeSection(draftFor(step.index), "added"));
+        if (step.kind === "edit") {
+          sections.push(editFrame
+            ? codeSection(editFrame.value, "editing", editFrame.mark)
+            : codeSection(source.actions[step.index], "added"));
+        }
+      }
+      sections.push(codeSection(source.controllerBottom));
+      return sections;
+    }
+
+    function highlightLine(element, value, mark) {
+      if (mark) {
+        highlightLine(element, value.slice(0, mark.start));
+        const token = document.createElement("span");
+        token.className = "token-" + mark.kind;
+        token.textContent = value.slice(mark.start, mark.end);
+        element.append(token);
+        highlightLine(element, value.slice(mark.end));
+        return;
+      }
+      const tokens = /\/\/.*|"[^"]*"|\b(?:using|namespace|public|private|readonly|class|return|if|null|int|var|new|this)\b/g;
+      let end = 0;
+      for (const token of value.matchAll(tokens)) {
+        element.append(document.createTextNode(value.slice(end, token.index)));
+        const span = document.createElement("span");
+        span.className = token[0].startsWith("//") ? "comment" : token[0].startsWith('"') ? "string" : "keyword";
+        span.textContent = token[0];
+        element.append(span);
+        end = token.index + token[0].length;
+      }
+      element.append(document.createTextNode(value.slice(end)));
+    }
+
+    function renderCode(element, sections, scrollTo, previousScroll = 0, follow = false) {
+      const lines = [{ value: "", style: "" }];
+      for (const section of sections) {
+        if (!section.value) continue;
+        let offset = 0;
+        section.value.split("\n").forEach((part, index) => {
+          if (index > 0) lines.push({ value: "", style: "" });
+          const line = lines[lines.length - 1];
+          const mark = section.mark;
+          if (mark && mark.start >= offset && mark.start < offset + part.length) {
+            line.mark = {
+              kind: mark.kind,
+              start: line.value.length + mark.start - offset,
+              end: line.value.length + mark.end - offset
+            };
+          }
+          line.value += part;
+          if (part && section.style) line.style = section.style;
+          offset += part.length + 1;
+        });
+      }
+      const content = document.createDocumentFragment();
+      lines.forEach(({ value, style, mark }, index) => {
+        const line = document.createElement("span");
+        line.className = style ? "line " + style : "line";
+        line.dataset.number = index + 1;
+        highlightLine(line, value, mark);
+        content.append(line);
+      });
+      element.replaceChildren(content);
+      const pane = element.parentElement;
+      pane.scrollTop = previousScroll;
+      const target = scrollTo && [...element.children].find(scrollTo);
+      if (!target) return;
+      const targetRect = target.getBoundingClientRect();
+      const paneRect = pane.getBoundingClientRect();
+      if (!follow || targetRect.top < paneRect.top + 10 || targetRect.bottom > paneRect.bottom - 12) {
+        pane.scrollTop += targetRect.top - paneRect.top - 35;
+      }
+    }
+
+    function flyCopy(label) {
+      const reveal = () => {
+        for (const line of controllerCode.querySelectorAll(".awaiting-copy")) {
+          line.classList.replace("awaiting-copy", "added");
+        }
+        byId("right-tag").textContent = "Copied draft";
+      };
+      if (reducedMotion.matches) return reveal();
+      const from = programCode.querySelector(".focus");
+      const to = controllerCode.querySelector(".awaiting-copy");
+      if (!from || !to) return reveal();
+      const start = from.getBoundingClientRect();
+      const finish = to.getBoundingClientRect();
+      const safePoint = rect => {
+        const card = {
+          x: Math.max(8, Math.min(rect.left + 44, innerWidth - 165)),
+          y: Math.max(8, Math.min(rect.top + 10, innerHeight - 45))
+        };
+        return "translate(" + card.x + "px, " + card.y + "px)";
+      };
+      const chip = document.createElement("div");
+      transfer = chip;
+      chip.className = "transfer";
+      chip.textContent = "Copying " + label;
+      chip.setAttribute("aria-hidden", "true");
+      document.body.append(chip);
+      transferAnimation = chip.animate([
+        { transform: safePoint(start), opacity: 0 },
+        { transform: safePoint(start), opacity: 1, offset: .18 },
+        { transform: safePoint(finish), opacity: 1 }
+      ], { duration: 1550, easing: "ease-in-out" });
+      transferAnimation.onfinish = () => {
+        chip.remove();
+        transferAnimation = undefined;
+        reveal();
+      };
+    }
+
+    function editFrames(before, after) {
+      const tokenize = value => value.match(/\n|[^\S\n]+|\w+|[^\s]/g) ?? [];
+      const original = tokenize(before);
+      const target = tokenize(after);
+      const shared = Array.from({ length: original.length + 1 }, () => new Uint16Array(target.length + 1));
+      for (let row = original.length - 1; row >= 0; row--) {
+        for (let column = target.length - 1; column >= 0; column--) {
+          shared[row][column] = original[row] === target[column]
+            ? 1 + shared[row + 1][column + 1]
+            : Math.max(shared[row + 1][column], shared[row][column + 1]);
+        }
+      }
+      const frames = [];
+      let prefix = "";
+      let row = 0;
+      let column = 0;
+      while (row < original.length || column < target.length) {
+        if (row < original.length && original[row] === target[column]) {
+          prefix += original[row++];
+          column++;
+          continue;
+        }
+        // Keep shared tokens in place while showing each changed token at the edit point.
+        const remove = row < original.length &&
+          (column === target.length || shared[row + 1][column] >= shared[row][column + 1]);
+        const start = prefix.length;
+        const token = remove ? original[row] : target[column++];
+        if (!remove) prefix += token;
+        if (token.trim()) {
+          frames.push({
+            value: prefix + original.slice(row).join(""),
+            mark: { start, end: start + token.length, kind: remove ? "delete" : "insert" }
+          });
+        }
+        if (remove) row++;
+      }
+      return frames;
+    }
+
+    const rewrites = source.actions.map((action, index) => editFrames(draftFor(index), action));
+
+    function startRewrite(step) {
+      const frames = rewrites[step.index];
+      let index = 0;
+      const advance = () => {
+        const frame = frames[index++];
+        const seek = frame
+          ? line => line.querySelector(".token-delete, .token-insert")
+          : null;
+        renderCode(controllerCode, controllerSections(step, frame), seek, controllerPane.scrollTop, true);
+        if (frame) {
+          editTimer = setTimeout(advance, tokenDelay);
+        } else {
+          nextEditFrame = undefined;
+          byId("right-tag").textContent = "Controller action";
+        }
+      };
+      nextEditFrame = advance;
+      editTimer = setTimeout(advance, editLeadIn);
+    }
+
+    function render() {
+      const step = steps[position];
+      clearTimeout(editTimer);
+      nextEditFrame = undefined;
+      transferAnimation?.cancel();
+      transferAnimation = undefined;
+      transfer?.remove();
+      byId("step-title").textContent = step.title;
+      const explanation = byId("step-text");
+      explanation.replaceChildren(...step.text.split("|").map((part, index) => {
+        if (index % 2 === 0) return document.createTextNode(part);
+        const code = document.createElement("code");
+        code.dir = "ltr";
+        code.textContent = part;
+        return code;
+      }));
+      byId("status").textContent = "Step " + (position + 1) + " of " + steps.length;
+      const leftTags = { find: "Find handler", copy: "Original", remove: "Delete original", edit: "Original removed", register: "Controller registration", finish: "Controller routing" };
+      const rightTags = { shell: "New file", find: "Ready for the next handler", copy: "Copy in transit", remove: "Draft retained", edit: "Rewrite in progress", register: "Four actions", finish: "Four actions" };
+      byId("left-tag").textContent = leftTags[step.kind] ?? "";
+      byId("right-tag").textContent = rightTags[step.kind] ?? "";
+      controllerPane.hidden = step.kind === "before";
+      byId("pending").hidden = !controllerPane.hidden;
+      controllerPane.classList.toggle("arrive", step.kind === "shell");
+      const leftFocus = {
+        find: line => line.classList.contains("focus"),
+        copy: line => line.classList.contains("focus"),
+        remove: line => line.classList.contains("removing"),
+        edit: line => line.textContent.startsWith("app.Map") || line.textContent.startsWith("app.Run"),
+        register: line => line.classList.contains("added"),
+        finish: line => line.classList.contains("added")
+      };
+      renderCode(programCode, programSections(step), leftFocus[step.kind]);
+      if (!controllerPane.hidden) {
+        const seek = ["shell", "copy", "remove", "edit"].includes(step.kind);
+        const draft = step.kind === "edit" && !reducedMotion.matches ? { value: draftFor(step.index) } : null;
+        renderCode(controllerCode, controllerSections(step, draft),
+          seek && (line => line.classList.contains("added") || line.classList.contains("editing") || line.classList.contains("awaiting-copy")),
+          step.kind === "find" ? controllerPane.scrollTop : 0);
+        if (draft) startRewrite(step);
+        else if (step.kind === "edit") byId("right-tag").textContent = "Controller action";
+      }
+      const activeChapter = chapterButtons.findLast(chapter => chapter.position <= position);
+      for (const chapter of chapterButtons) {
+        if (chapter === activeChapter) chapter.button.setAttribute("aria-current", "step");
+        else chapter.button.removeAttribute("aria-current");
+      }
+      previousButton.disabled = position === 0;
+      nextButton.disabled = position === steps.length - 1;
+      if (step.kind === "copy") flyCopy(handlers[step.index].label);
+    }
+
+    function setPlaying(value) {
+      playing = value;
+      clearTimeout(timer);
+      playButton.textContent = playing ? "Pause" : position === steps.length - 1 ? "Replay" : "Play";
+      if (playing) {
+        const step = steps[position];
+        const duration = step.kind === "edit" && !reducedMotion.matches
+          ? Math.max(step.duration, editLeadIn + rewrites[step.index].length * tokenDelay + 3300)
+          : step.duration;
+        timer = setTimeout(() => {
+          if (position === steps.length - 1) setPlaying(false);
+          else goTo(position + 1, true);
+        }, duration);
+      }
+    }
+
+    function goTo(index, autoplay = false) {
+      position = index;
+      render();
+      setPlaying(autoplay);
+    }
+
+    for (const [index, step] of steps.entries()) {
+      if (!step.chapter) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = step.chapter;
+      button.addEventListener("click", () => goTo(index));
+      byId("chapters").append(button);
+      chapterButtons.push({ position: index, button });
+    }
+
+    playButton.addEventListener("click", () => {
+      if (!playing && position === steps.length - 1) goTo(0, true);
+      else {
+        if (playing) {
+          transferAnimation?.pause();
+          clearTimeout(editTimer);
+        } else {
+          transferAnimation?.play();
+          if (nextEditFrame) {
+            clearTimeout(editTimer);
+            editTimer = setTimeout(nextEditFrame, tokenDelay);
+          }
+        }
+        setPlaying(!playing);
+      }
+    });
+    previousButton.addEventListener("click", () => goTo(position - 1));
+    nextButton.addEventListener("click", () => goTo(position + 1));
+    byId("restart").addEventListener("click", () => goTo(0));
+    goTo(0);
+  </script>
+</body>
+</html>

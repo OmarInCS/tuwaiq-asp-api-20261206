@@ -1,0 +1,70 @@
+using ClinicApp.DTOs;
+using ClinicApp.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace ClinicApp.Controllers
+{
+    [Route("api/[controller]")]
+    [ApiController]
+    public class AppointmentsController : ControllerBase
+    {
+        private readonly AppointmentService service;
+
+        public AppointmentsController(AppointmentService service)
+        {
+            this.service = service;
+        }
+        
+
+        [HttpGet]
+        [ProducesResponseType<List<AppointmentReadDto>>(StatusCodes.Status200OK)]
+        public ActionResult GetMany()
+        {
+            return Ok(service.GetMany());
+        }
+
+
+        [HttpGet("{id:int}")]
+        [ProducesResponseType<AppointmentReadDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        public ActionResult GetOne(int id)
+        {
+            var dto = service.GetOne(id);
+
+            if (dto == null)
+            {
+                return NotFound();
+            }
+
+            return Ok(dto);
+        }
+
+
+        [HttpPost]
+        [ProducesResponseType<AppointmentReadDto>(StatusCodes.Status201Created)]
+        public ActionResult Create([FromBody] AppointmentCreateDto fromReq)
+        {
+            var dto = service.Create(fromReq);
+            return Created($"/appointments/{dto.Id}", dto);
+        }
+
+
+        [HttpPatch("{id:int}")]
+        [ProducesResponseType<AppointmentReadDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        public ActionResult Update(int id, AppointmentUpdateDto fromReq)
+        {
+            var dto = service.Update(id, fromReq);
+
+            if (dto == null)
+            {
+                return NotFound();
+            }
+
+            return Ok(dto);
+        }
+
+
+    }
+}
