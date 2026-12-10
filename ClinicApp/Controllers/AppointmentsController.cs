@@ -1,8 +1,10 @@
 using ClinicApp.DTOs;
+using ClinicApp.Helpers;
 using ClinicApp.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace ClinicApp.Controllers
 {
@@ -11,10 +13,15 @@ namespace ClinicApp.Controllers
     public class AppointmentsController : ControllerBase
     {
         private readonly AppointmentService service;
+        private readonly AppointmentRuleOptions rules;
 
-        public AppointmentsController(AppointmentService service)
+        public AppointmentsController(
+            AppointmentService service,
+            IOptionsMonitor<AppointmentRuleOptions> options
+        )
         {
             this.service = service;
+            this.rules = options.CurrentValue;
         }
         
 
@@ -45,11 +52,17 @@ namespace ClinicApp.Controllers
         [HttpPost]
         [ProducesResponseType<AppointmentReadDto>(StatusCodes.Status201Created)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-        public ActionResult Create([FromBody] AppointmentCreateDto fromReq)
+        public ActionResult Create(AppointmentCreateDto fromReq)
         {
             if (fromReq.ScheduledAt < DateTime.Now)
             {
                 ModelState.AddModelError(nameof(fromReq.ScheduledAt), "Schedule date can't be a past date");
+                return ValidationProblem(ModelState);
+            }
+
+            if (fromReq.ScheduledAt > rules.MaxAdvanceDate)
+            {
+                ModelState.AddModelError(nameof(fromReq.ScheduledAt), $"Schedule date can't be after date {rules.MaxAdvanceDate}");
                 return ValidationProblem(ModelState);
             }
 
@@ -68,6 +81,12 @@ namespace ClinicApp.Controllers
             if (fromReq.ScheduledAt < DateTime.Now)
             {
                 ModelState.AddModelError(nameof(fromReq.ScheduledAt), "Schedule date can't be a past date");
+                return ValidationProblem(ModelState);
+            }
+
+            if (fromReq.ScheduledAt > rules.MaxAdvanceDate)
+            {
+                ModelState.AddModelError(nameof(fromReq.ScheduledAt), $"Schedule date can't be after date {rules.MaxAdvanceDate}");
                 return ValidationProblem(ModelState);
             }
 

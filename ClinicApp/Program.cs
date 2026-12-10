@@ -3,6 +3,7 @@ using Scalar.AspNetCore;
 using ClinicApp.DTOs;
 using ClinicApp.Services;
 using Microsoft.AspNetCore.Mvc;
+using ClinicApp.Helpers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,6 +11,9 @@ var builder = WebApplication.CreateBuilder(args);
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddControllers();
+builder.Services.Configure<AppointmentRuleOptions>(
+    builder.Configuration.GetSection(AppointmentRuleOptions.SectionName)
+);
 
 // DI Container
 builder.Services.AddSingleton<AppointmentService>();
