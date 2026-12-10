@@ -6,20 +6,21 @@ namespace ClinicApp.Services;
 
 public class AppointmentService
 {
+    private readonly ClinicAppContext db;
 
-    public AppointmentService()
+    public AppointmentService(ClinicAppContext db)
     {
-        
+        this.db = db;
     }
 
     public List<AppointmentReadDto> GetMany()
     {
-        return Data.Appointments.Select(a => a.ToReadDto()).ToList();
+        return db.Appointments.Select(a => a.ToReadDto()).ToList();
     }
 
     public AppointmentReadDto? GetOne(int id)
     {
-        var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);
+        var fromDB = db.Appointments.SingleOrDefault(a => a.Id == id);
 
         if (fromDB == null)
         {
@@ -32,13 +33,12 @@ public class AppointmentService
 
     public AppointmentReadDto Create(AppointmentCreateDto fromReq)
     {
-        var newId = Data.Appointments.Max(a => a.Id) + 1;
 
         var toDB = fromReq.ToModel();
-        toDB.Id = newId;
         toDB.Status = "Scheduled";
 
-        Data.Appointments.Add(toDB);
+        db.Appointments.Add(toDB);
+        db.SaveChanges();
 
         return toDB.ToReadDto();
     }
@@ -46,7 +46,7 @@ public class AppointmentService
 
     public AppointmentReadDto? Update(int id, AppointmentUpdateDto fromReq)
     {
-        var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);
+        var fromDB = db.Appointments.SingleOrDefault(a => a.Id == id);
 
         if (fromDB == null)
         {
@@ -56,6 +56,7 @@ public class AppointmentService
         
         fromDB.Status = fromReq.Status ?? fromDB.Status;    
         fromDB.ScheduledAt = fromReq.ScheduledAt ?? fromDB.ScheduledAt;
+        db.SaveChanges();
 
         return fromDB.ToReadDto();
     } 

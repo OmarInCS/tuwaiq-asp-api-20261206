@@ -4,6 +4,7 @@ using ClinicApp.DTOs;
 using ClinicApp.Services;
 using Microsoft.AspNetCore.Mvc;
 using ClinicApp.Helpers;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,9 +15,14 @@ builder.Services.AddControllers();
 builder.Services.Configure<AppointmentRulesOptions>(
     builder.Configuration.GetSection(AppointmentRulesOptions.SectionName)
 );
+builder.Services.AddDbContext<ClinicAppContext>(
+    options => options.UseSqlite(
+        builder.Configuration.GetConnectionString("DefaultConnection")
+    )
+);
 
 // DI Container
-builder.Services.AddSingleton<AppointmentService>();
+builder.Services.AddScoped<AppointmentService>();
 
 
 var app = builder.Build();
