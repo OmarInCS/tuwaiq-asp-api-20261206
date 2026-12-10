@@ -2,6 +2,7 @@
 
 using System.ComponentModel.DataAnnotations;
 using ClinicApp.Models;
+using ClinicApp.Helpers;
 
 namespace ClinicApp.DTOs
 {
@@ -14,6 +15,8 @@ namespace ClinicApp.DTOs
         [Range(1000, int.MaxValue)]
         public int PatientId { get; set; }
 
+        [FutureDate(ErrorMessage = "Schedule date can't be a past date")]
+        [BelowMaxDate]
         public DateTime ScheduledAt { get; set; }
 
 
