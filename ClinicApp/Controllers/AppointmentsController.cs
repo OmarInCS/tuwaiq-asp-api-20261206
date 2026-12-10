@@ -13,15 +13,12 @@ namespace ClinicApp.Controllers
     public class AppointmentsController : ControllerBase
     {
         private readonly AppointmentService service;
-        private readonly AppointmentRulesOptions rules;
 
         public AppointmentsController(
-            AppointmentService service, 
-            IOptionsMonitor<AppointmentRulesOptions> options
+            AppointmentService service
         )
         {
             this.service = service;
-            this.rules = options.CurrentValue;
         }
         
 
@@ -54,18 +51,6 @@ namespace ClinicApp.Controllers
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         public ActionResult Create([FromBody] AppointmentCreateDto fromReq)
         {
-            if (fromReq.ScheduledAt < DateTime.Now)
-            {
-                ModelState.AddModelError(nameof(fromReq.ScheduledAt), "Schedule date can't be a past date");
-                return ValidationProblem(ModelState);
-            }
-
-            if (fromReq.ScheduledAt > rules.MaxAdvanceDate)
-            {
-                ModelState.AddModelError(nameof(fromReq.ScheduledAt), $"Schedule date can't be after date {rules.MaxAdvanceDate}");
-                return ValidationProblem(ModelState);
-            }
-
 
             var dto = service.Create(fromReq);
             return Created($"/appointments/{dto.Id}", dto);
@@ -78,17 +63,6 @@ namespace ClinicApp.Controllers
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         public ActionResult Update(int id, AppointmentUpdateDto fromReq)
         {
-            if (fromReq.ScheduledAt < DateTime.Now)
-            {
-                ModelState.AddModelError(nameof(fromReq.ScheduledAt), "Schedule date can't be a past date");
-                return ValidationProblem(ModelState);
-            }
-
-            if (fromReq.ScheduledAt > rules.MaxAdvanceDate)
-            {
-                ModelState.AddModelError(nameof(fromReq.ScheduledAt), $"Schedule date can't be after date {rules.MaxAdvanceDate}");
-                return ValidationProblem(ModelState);
-            }
 
             var dto = service.Update(id, fromReq);
 
