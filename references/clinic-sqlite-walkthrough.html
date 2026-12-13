@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Code change walkthrough</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #14263a;
+      --muted: #506078;
+      --accent: #075d53;
+      --paper: #f5f3ee;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 1360px; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    h1 { font-size: clamp(1.75rem, 4vw, 2.8rem); letter-spacing: -.04em; line-height: 1.08; margin: 0 0 .45rem; }
+    h2, p { margin: 0; }
+    header p, .status { color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 1.25rem 0 .7rem; }
+    button {
+      font: inherit; font-size: .875rem; font-weight: 650; color: var(--ink);
+      border: 1px solid #c7cfd4; border-radius: .55rem; background: white; padding: .45rem .8rem; cursor: pointer;
+    }
+    button:focus-visible, .code:focus-visible { outline: 3px solid #3686d0; outline-offset: 2px; }
+    button:disabled { opacity: .48; cursor: default; }
+    #play { background: var(--accent); color: white; min-width: 6.5rem; border-color: transparent; }
+    .status { margin-inline-start: auto; font-size: .85rem; font-variant-numeric: tabular-nums; }
+    .chapters { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
+    .chapters button { font-size: .78rem; padding: .32rem .63rem; }
+    .chapters [aria-current="step"] { color: var(--accent); background: #dcefe8; border-color: #87b8a9; }
+    .caption {
+      background: white; border: 1px solid #dce3e5; border-radius: .75rem;
+      border-inline-start: 4px solid var(--accent); padding: .75rem 1rem; min-height: 6.4rem; margin-bottom: .85rem;
+    }
+    .caption h2 { font-size: 1rem; margin-bottom: .2rem; }
+    .caption p { color: var(--muted); max-width: 85ch; font-size: .94rem; }
+    .caption p[dir="rtl"] { margin-left: auto; }
+    .editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+    .editor { border-radius: .8rem; min-width: 0; overflow: hidden; border: 1px solid #2b4156; background: #111e2d; color: #dce7f4; }
+    .file-bar { background: #1b2d40; padding: .55rem .8rem; display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
+    .file-bar h2 { font: 650 .9rem/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    .code { height: clamp(19rem, 49vh, 38rem); overflow: auto; overscroll-behavior: contain; margin: 0; padding: .6rem 0; }
+    .code code { display: block; min-width: max-content; font: .85rem/1.52 Consolas, "Liberation Mono", monospace; }
+    .line { display: block; min-height: 1.52em; padding: 0 .75rem 0 0; border-inline-start: 3px solid transparent; }
+    .line::before {
+      content: attr(data-number); display: inline-block; width: 3.15em; padding-inline-end: .95em;
+      text-align: right; color: #8ba3ba; user-select: none;
+    }
+    .focus { background: #243e5b; border-color: #78baff; }
+    .added { background: #164337; border-color: #74d5ad; }
+    .editing { background: #192c3f; border-color: #52769b; }
+    .awaiting-copy { visibility: hidden; }
+    .token-insert { background: #24604c; color: #e7fff2; border-radius: .15em; }
+    .token-delete { background: #783747; color: #ffe9ee; border-radius: .15em; text-decoration: line-through; }
+    .removing { background: #552c3c; border-color: #ee8a9d; text-decoration: line-through; }
+    .pending { display: grid; place-items: center; min-height: clamp(19rem, 49vh, 38rem); color: #a8bacd; padding: 1rem; text-align: center; }
+    .arrive { animation: appear .65s ease-out both; }
+    .transfer {
+      position: fixed; inset: 0 auto auto 0; z-index: 2; pointer-events: none;
+      border: 1px solid #8fe3ca; border-radius: .55rem; padding: .42rem .7rem;
+      background: #0d544a; color: white; font: 700 .8rem/1.4 system-ui, sans-serif;
+      box-shadow: 0 .4rem 1.2rem #07152350;
+    }
+    [hidden] { display: none !important; }
+    @keyframes appear { from { opacity: .2; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+    @media (max-width: 730px) {
+      .editors { grid-template-columns: 1fr; }
+      .code, .pending { height: 15.5rem; min-height: 15.5rem; }
+      .status { margin-inline-start: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .arrive { animation: none; } }
+    .editors.single { grid-template-columns: minmax(0, 1fr); }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1 id="title"></h1><p id="intro"></p></header>
+    <div class="controls" aria-label="Animation controls">
+      <button id="play" type="button">Play</button>
+      <button id="back" type="button">Back</button>
+      <button id="next" type="button">Next</button>
+      <button id="restart" type="button">Restart</button>
+      <span id="status" class="status"></span>
+    </div>
+    <nav id="chapters" class="chapters" aria-label="Jump to a chapter"></nav>
+    <section class="caption" aria-live="polite" aria-atomic="true">
+      <h2 id="step-title"></h2>
+      <p id="step-text"></p>
+    </section>
+    <div id="editors" class="editors"></div>
+    <noscript>Enable JavaScript to play or step through this walkthrough.</noscript>
+  </main>
+  <script id="storyboard" type="application/json">{"title":"Clinic App · From an in-memory list to SQLite","intro":"Use Next to step through the edits or Play to watch automatically.","captionLanguage":"en","tokenDelay":145,"steps":[{"title":"Start with the in-memory list","text":"The appointment service reads and writes a static list. |Data.cs| initializes the list with six sample appointments. Intermediate code in this walkthrough may be incomplete until the wiring is finished.","duration":7800,"chapter":"Before","panes":[{"file":"ClinicApp/Models/Data.cs","code":"namespace ClinicApp.Models\n{\n\n    public class Data\n    {\n        public static List\u003cAppointment> Appointments { get; set; } = [\n            new Appointment\n            {\n                Id = 1,\n                DoctorId = 101,\n                PatientId = 1001,\n                ScheduledAt = new DateTime(2026, 12, 7, 9, 0, 0),\n                Status = \"Scheduled\"\n            },\n            new Appointment\n            {\n                Id = 2,\n                DoctorId = 102,\n                PatientId = 1002,","startLine":5,"focus":[10,10]},{"file":"ClinicApp/Services/AppointmentService.cs","code":"public class AppointmentService\n{\n\n    public AppointmentService()\n    {\n        \n    }\n\n    public List\u003cAppointmentReadDto> GetMany()\n    {\n        return Data.Appointments.Select(a => a.ToReadDto()).ToList();\n    }\n\n    public AppointmentReadDto? GetOne(int id)\n    {\n        var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);\n\n        if (fromDB == null)","startLine":7,"focus":[17,17]}]},{"title":"Add EF Core packages","text":"From the repository root, enter |ClinicApp| and run these commands. Keep that directory for the migration commands. The package commands update |ClinicApp.csproj| with the two EF Core 10 references.","duration":8900,"chapter":"Packages","panes":[{"file":"PowerShell · repository root","code":"Set-Location ClinicApp\ndotnet package add Microsoft.EntityFrameworkCore.Design --version '10.*'\ndotnet package add Microsoft.EntityFrameworkCore.Sqlite --version '10.*'","startLine":1,"focus":[2,3],"tone":"added"}]},{"title":"Create ClinicAppContext.cs","text":"Create |Models/ClinicAppContext.cs| for the database context.","duration":3400,"chapter":"Context","panes":[{"file":"ClinicApp/Models/ClinicAppContext.cs","code":"","pending":true}]},{"title":"Define the appointment context","text":"|ClinicAppContext| takes the options supplied by ASP.NET Core and exposes |Appointments| as a |DbSet\u003cAppointment>|.","duration":5300,"panes":[{"file":"ClinicApp/Models/ClinicAppContext.cs","code":"using ClinicApp.Models;\nusing Microsoft.EntityFrameworkCore;\n\nnamespace ClinicApp.Models\n{\n\n    public class ClinicAppContext : DbContext\n    {\n        public DbSet\u003cAppointment> Appointments { get; set; }\n\n        public ClinicAppContext(DbContextOptions\u003cClinicAppContext> options) : base(options)\n        {\n            \n        }\n        \n    }\n    \n}","startLine":3,"focus":[9,16],"tone":"added"}]},{"title":"Set the SQLite file","text":"Add |ConnectionStrings:DefaultConnection|. The relative filename resolves to |ClinicApp/clinic.db| when the commands are run from |ClinicApp|.","duration":5300,"chapter":"Configuration","panes":[{"file":"ClinicApp/appsettings.json","code":"  },\n  \"AllowedHosts\": \"*\",\n  \"AppointmentRules\": {\n    \"MaxAdvanceDays\": 15\n  },\n  \"ConnectionStrings\": {\n    \"DefaultConnection\": \"Data Source=clinic.db\"\n  }\n}","startLine":7,"focus":[12,14],"tone":"added"}]},{"title":"Import the EF Core namespace","text":"Add the EF Core import so |Program.cs| can call |UseSqlite|.","duration":4300,"panes":[{"file":"ClinicApp/Program.cs","code":"using ClinicApp.Models;\nusing Scalar.AspNetCore;\nusing ClinicApp.DTOs;\nusing ClinicApp.Services;\nusing Microsoft.AspNetCore.Mvc;\nusing ClinicApp.Helpers;\nusing Microsoft.EntityFrameworkCore;\n\nvar builder = WebApplication.CreateBuilder(args);\n","startLine":1,"focus":[7,7],"tone":"added"}]},{"title":"Register the SQLite context","text":"|AddDbContext| configures the context using the connection string from |appsettings.json|.","duration":5300,"panes":[{"file":"ClinicApp/Program.cs","code":"builder.Services.AddOpenApi();\nbuilder.Services.AddControllers();\nbuilder.Services.Configure\u003cAppointmentRulesOptions>(\n    builder.Configuration.GetSection(AppointmentRulesOptions.SectionName)\n);\nbuilder.Services.AddDbContext\u003cClinicAppContext>(\n    options => options.UseSqlite(\n        builder.Configuration.GetConnectionString(\"DefaultConnection\")\n    )\n);\n\n// DI Container\nbuilder.Services.AddSingleton\u003cAppointmentService>();\n","startLine":13,"focus":[18,22],"tone":"added"}]},{"title":"Scope AppointmentService to the request","text":"Give |AppointmentService| a scoped lifetime so ASP.NET Core can inject the request-scoped |ClinicAppContext|.","duration":5300,"panes":[{"file":"ClinicApp/Program.cs","code":"    options => options.UseSqlite(\n        builder.Configuration.GetConnectionString(\"DefaultConnection\")\n    )\n);\n\n// DI Container\nbuilder.Services.AddScoped\u003cAppointmentService>();\n\n\nvar app = builder.Build();\n\n// Configure the HTTP request pipeline.\nif (app.Environment.IsDevelopment())","startLine":19,"focus":[25,25]}],"rewrite":{"pane":0,"before":"builder.Services.AddSingleton\u003cAppointmentService>();"}},{"title":"Inject the context into AppointmentService","text":"Take |ClinicAppContext| in the constructor and store it in the readonly |db| field.","duration":5300,"chapter":"Service","panes":[{"file":"ClinicApp/Services/AppointmentService.cs","code":"public class AppointmentService\n{\n    private readonly ClinicAppContext db;\n\n    public AppointmentService(ClinicAppContext db)\n    {\n        this.db = db;\n    }\n\n    public List\u003cAppointmentReadDto> GetMany()","startLine":7,"focus":[9,14]}],"rewrite":{"pane":0,"before":"\n    public AppointmentService()\n    {\n        \n    }"}},{"title":"Read the appointment list from SQLite","text":"|GetMany| queries |db.Appointments| and maps the results to the existing read DTO.","duration":5300,"panes":[{"file":"ClinicApp/Services/AppointmentService.cs","code":"    }\n\n    public List\u003cAppointmentReadDto> GetMany()\n    {\n        return db.Appointments.Select(a => a.ToReadDto()).ToList();\n    }\n\n    public AppointmentReadDto? GetOne(int id)\n    {","startLine":14,"focus":[18,18]}],"rewrite":{"pane":0,"before":"        return Data.Appointments.Select(a => a.ToReadDto()).ToList();"}},{"title":"Look up an appointment through EF Core","text":"|GetOne| queries the database by ID. A missing appointment still returns |null|.","duration":5300,"panes":[{"file":"ClinicApp/Services/AppointmentService.cs","code":"        return db.Appointments.Select(a => a.ToReadDto()).ToList();\n    }\n\n    public AppointmentReadDto? GetOne(int id)\n    {\n        var fromDB = db.Appointments.SingleOrDefault(a => a.Id == id);\n\n        if (fromDB == null)\n        {\n            return null;\n        }","startLine":18,"focus":[23,23]}],"rewrite":{"pane":0,"before":"        var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);"}},{"title":"Save new appointments","text":"Remove the manual ID calculation. |SaveChanges()| inserts the appointment and populates its generated ID before the DTO is returned.","duration":5300,"panes":[{"file":"ClinicApp/Services/AppointmentService.cs","code":"\n    public AppointmentReadDto Create(AppointmentCreateDto fromReq)\n    {\n\n        var toDB = fromReq.ToModel();\n        toDB.Status = \"Scheduled\";\n\n        db.Appointments.Add(toDB);\n        db.SaveChanges();\n\n        return toDB.ToReadDto();\n    }\n","startLine":33,"focus":[34,44]}],"rewrite":{"pane":0,"before":"    public AppointmentReadDto Create(AppointmentCreateDto fromReq)\n    {\n        var newId = Data.Appointments.Max(a => a.Id) + 1;\n\n        var toDB = fromReq.ToModel();\n        toDB.Id = newId;\n        toDB.Status = \"Scheduled\";\n\n        Data.Appointments.Add(toDB);\n\n        return toDB.ToReadDto();\n    }"}},{"title":"Find the appointment to update","text":"|Update| loads the row through |db.Appointments| so EF Core can track the edits.","duration":5300,"panes":[{"file":"ClinicApp/Services/AppointmentService.cs","code":"    }\n\n\n    public AppointmentReadDto? Update(int id, AppointmentUpdateDto fromReq)\n    {\n        var fromDB = db.Appointments.SingleOrDefault(a => a.Id == id);\n\n        if (fromDB == null)\n        {\n            return null;\n        }","startLine":44,"focus":[49,49]}],"rewrite":{"pane":0,"before":"        var fromDB = Data.Appointments.SingleOrDefault(a => a.Id == id);"}},{"title":"Save changes to existing appointments","text":"|SaveChanges()| persists the updated status and schedule. Fields omitted from the request keep their previous values.","duration":5300,"panes":[{"file":"ClinicApp/Services/AppointmentService.cs","code":"\n    public AppointmentReadDto? Update(int id, AppointmentUpdateDto fromReq)\n    {\n        var fromDB = db.Appointments.SingleOrDefault(a => a.Id == id);\n\n        if (fromDB == null)\n        {\n            return null;\n        }\n\n        \n        fromDB.Status = fromReq.Status ?? fromDB.Status;    \n        fromDB.ScheduledAt = fromReq.ScheduledAt ?? fromDB.ScheduledAt;\n        db.SaveChanges();\n\n        return fromDB.ToReadDto();\n    } \n}","startLine":46,"focus":[59,59],"tone":"added"}]},{"title":"Delete Data.cs","text":"Delete |Models/Data.cs| after the last reference to its static list is gone. The six sample appointments disappear with the file. A fresh database starts with an empty |Appointments| table.","duration":5300,"chapter":"Cleanup","panes":[{"file":"ClinicApp/Models/Data.cs","code":"namespace ClinicApp.Models\n{\n\n    public class Data\n    {\n        public static List\u003cAppointment> Appointments { get; set; } = [\n            new Appointment\n            {\n                Id = 1,\n                DoctorId = 101,\n                PatientId = 1001,\n                ScheduledAt = new DateTime(2026, 12, 7, 9, 0, 0),\n                Status = \"Scheduled\"\n            },\n            new Appointment\n            {\n                Id = 2,\n                DoctorId = 102,\n                PatientId = 1002,\n                ScheduledAt = new DateTime(2026, 12, 7, 10, 30, 0),","startLine":5,"focus":[10,10],"tone":"removing"}]},{"title":"Ignore the local database file","text":"Ignore |ClinicApp/clinic.db| so the database created during local development stays out of Git.","duration":4500,"panes":[{"file":".gitignore","code":"ClinicApp/obj/*\nClinicApp/bin/*\nreferences/Chapter_01_Fundamentals_of_Web_APIs.pptx\nClinicApp/clinic.db","startLine":1,"focus":[4,4],"tone":"added"}]},{"title":"Set up the EF CLI","text":"Run the install command if |dotnet ef| is missing. If you already have another major version installed globally, use the update command instead.","duration":5300,"chapter":"Migrations","panes":[{"file":"PowerShell · ClinicApp/","code":"dotnet tool install --global dotnet-ef --version '10.*'\n# If a different major version is already installed:\ndotnet tool update --global dotnet-ef --version '10.*'\ndotnet ef --version","startLine":1,"focus":[1,4]}]},{"title":"Generate and apply InitDatabase","text":"From |ClinicApp|, scaffold |InitDatabase| after finishing the code edits. Then apply it to create |clinic.db| and the |Appointments| table. EF generates its migration and model snapshot in |Migrations/|.","duration":9100,"panes":[{"file":"PowerShell · ClinicApp/","code":"dotnet ef migrations add InitDatabase\ndotnet ef database update","startLine":1,"focus":[1,2],"tone":"added"}]}]}</script>
+  <script>
+    const byId = id => document.getElementById(id);
+    const { title, intro, captionLanguage = "en", captionDirection, tokenDelay = 200, steps } =
+      JSON.parse(byId("storyboard").textContent);
+    const editors = byId("editors");
+    const caption = byId("step-text");
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const chapterButtons = [];
+    const leadIn = 550;
+    let position = 0;
+    let playing = false;
+    let stepTimer;
+    let editTimer;
+    let nextEdit;
+    let flight;
+
+    document.title = byId("title").textContent = title;
+    byId("intro").textContent = intro ?? "";
+    caption.lang = captionLanguage;
+    caption.dir = captionDirection ?? (/^(ar|fa|he|ur)(-|$)/i.test(captionLanguage) ? "rtl" : "ltr");
+
+    function editFrames(before, after) {
+      const tokenize = value => value.match(/\n|[^\S\n]+|[\p{L}\p{N}_]+|[^\s]/gu) ?? [];
+      const original = tokenize(before);
+      const target = tokenize(after);
+      const shared = Array.from({ length: original.length + 1 }, () => new Uint16Array(target.length + 1));
+      for (let row = original.length - 1; row >= 0; row--) {
+        for (let column = target.length - 1; column >= 0; column--) {
+          shared[row][column] = original[row] === target[column]
+            ? 1 + shared[row + 1][column + 1]
+            : Math.max(shared[row + 1][column], shared[row][column + 1]);
+        }
+      }
+      const frames = [];
+      let prefix = "";
+      let row = 0;
+      let column = 0;
+      while (row < original.length || column < target.length) {
+        if (row < original.length && original[row] === target[column]) {
+          prefix += original[row++];
+          column++;
+          continue;
+        }
+        // Keep shared tokens in place while showing each changed token at the edit point.
+        const remove = row < original.length &&
+          (column === target.length || shared[row + 1][column] >= shared[row][column + 1]);
+        const start = prefix.length;
+        const token = remove ? original[row] : target[column++];
+        if (!remove) prefix += token;
+        if (token.trim()) {
+          frames.push({
+            value: prefix + original.slice(row).join(""),
+            mark: { start, end: start + token.length, kind: remove ? "delete" : "insert" }
+          });
+        }
+        if (remove) row++;
+      }
+      return frames;
+    }
+
+    function paneBounds(pane) {
+      return pane.focus.map(line => line - (pane.startLine ?? 1));
+    }
+
+    function rewriteParts(pane) {
+      const lines = pane.code.split("\n");
+      const [first, last] = paneBounds(pane);
+      return {
+        first,
+        before: lines.slice(0, first),
+        focus: lines.slice(first, last + 1).join("\n"),
+        after: lines.slice(last + 1)
+      };
+    }
+
+    function renderLines(view, pane, style, frame, follow = false) {
+      let lines = pane.code.split("\n");
+      let bounds = pane.focus && paneBounds(pane);
+      let offset = 0;
+      if (frame) {
+        const parts = rewriteParts(pane);
+        const changed = frame.value.split("\n");
+        lines = [...parts.before, ...changed, ...parts.after];
+        bounds = [parts.first, parts.first + changed.length - 1];
+      }
+      const content = document.createDocumentFragment();
+      let target;
+      for (const [index, value] of lines.entries()) {
+        const line = document.createElement("span");
+        line.className = "line";
+        line.dataset.number = index + (pane.startLine ?? 1);
+        if (bounds && index >= bounds[0] && index <= bounds[1]) {
+          line.classList.add(style);
+          const mark = frame?.mark;
+          if (mark && mark.start >= offset && mark.start < offset + value.length) {
+            const edit = document.createElement("span");
+            edit.className = "token-" + mark.kind;
+            edit.textContent = value.slice(mark.start - offset, mark.end - offset);
+            line.append(value.slice(0, mark.start - offset), edit, value.slice(mark.end - offset));
+            target = line;
+          } else {
+            line.textContent = value;
+            target ??= line;
+          }
+          offset += value.length + 1;
+        } else {
+          line.textContent = value;
+        }
+        content.append(line);
+      }
+      const previous = view.pre.scrollTop;
+      view.code.replaceChildren(content);
+      view.pre.scrollTop = previous;
+      if (!target) return;
+      const item = target.getBoundingClientRect();
+      const box = view.pre.getBoundingClientRect();
+      if (!follow || item.top < box.top + 10 || item.bottom > box.bottom - 12) {
+        view.pre.scrollTop += item.top - box.top - 32;
+      }
+    }
+
+    function createPane(pane) {
+      const section = document.createElement("section");
+      section.className = "editor";
+      const bar = document.createElement("div");
+      bar.className = "file-bar";
+      const name = document.createElement("h2");
+      name.textContent = pane.file;
+      bar.append(name);
+      const pre = document.createElement("pre");
+      pre.className = "code";
+      pre.dir = "ltr";
+      pre.tabIndex = 0;
+      pre.setAttribute("aria-label", pane.file);
+      const code = document.createElement("code");
+      pre.append(code);
+      const pending = document.createElement("div");
+      pending.className = "pending";
+      pending.textContent = "This file will appear here.";
+      pending.hidden = !pane.pending;
+      pre.hidden = Boolean(pane.pending);
+      section.append(bar, pre, pending);
+      return { section, pre, code };
+    }
+
+    function flyCopy(views, transfer) {
+      const origin = views[transfer.from].code.querySelector(".focus");
+      const destination = views[transfer.to].code.querySelector(".awaiting-copy");
+      const reveal = () => {
+        for (const line of views[transfer.to].code.querySelectorAll(".awaiting-copy")) {
+          line.classList.replace("awaiting-copy", "added");
+        }
+      };
+      if (!origin || !destination || reducedMotion.matches) return reveal();
+      const chip = document.createElement("div");
+      chip.className = "transfer";
+      chip.textContent = transfer.label ? "Copying " + transfer.label : "Copying code";
+      chip.setAttribute("aria-hidden", "true");
+      document.body.append(chip);
+      if (!chip.animate) {
+        chip.remove();
+        return reveal();
+      }
+      const point = node => {
+        const rect = node.getBoundingClientRect();
+        const x = Math.max(8, Math.min(rect.left + 44, innerWidth - chip.offsetWidth - 8));
+        const y = Math.max(8, Math.min(rect.top + 10, innerHeight - chip.offsetHeight - 8));
+        return "translate(" + x + "px, " + y + "px)";
+      };
+      const animation = chip.animate([
+        { transform: point(origin), opacity: .3 },
+        { transform: point(destination), opacity: 1 }
+      ], { duration: 1550, easing: "ease-in-out" });
+      flight = { chip, animation };
+      animation.onfinish = () => {
+        flight = undefined;
+        chip.remove();
+        reveal();
+      };
+    }
+
+    function renderStep() {
+      const step = steps[position];
+      clearTimeout(editTimer);
+      nextEdit = undefined;
+      flight?.animation.cancel();
+      flight?.chip.remove();
+      flight = undefined;
+      byId("step-title").textContent = step.title;
+      caption.replaceChildren(...step.text.split("|").map((part, index) => {
+        if (index % 2 === 0) return document.createTextNode(part);
+        const inline = document.createElement("code");
+        inline.dir = "ltr";
+        inline.textContent = part;
+        return inline;
+      }));
+      byId("status").textContent = "Step " + (position + 1) + " of " + steps.length;
+      byId("back").disabled = position === 0;
+      byId("next").disabled = position === steps.length - 1;
+      let chapter;
+      for (const item of chapterButtons) {
+        item.button.removeAttribute("aria-current");
+        if (item.index <= position) chapter = item;
+      }
+      chapter?.button.setAttribute("aria-current", "step");
+
+      const views = step.panes.map(createPane);
+      editors.classList.toggle("single", views.length === 1);
+      editors.replaceChildren(...views.map(view => view.section));
+      let duration = step.duration ?? 6500;
+      step.panes.forEach((pane, index) => {
+        const view = views[index];
+        if (pane.pending) return;
+        const previousPanes = steps[position - 1]?.panes;
+        if (previousPanes && !previousPanes.some(previous => previous.file === pane.file && !previous.pending)) {
+          view.section.classList.add("arrive");
+        }
+        if (step.rewrite?.pane === index && !reducedMotion.matches) {
+          const frames = editFrames(step.rewrite.before, rewriteParts(pane).focus);
+          if (frames.length) {
+            renderLines(view, pane, "editing", { value: step.rewrite.before });
+            let frameIndex = 0;
+            nextEdit = () => {
+              const frame = frames[frameIndex++];
+              renderLines(view, pane, frame ? "editing" : "added", frame, Boolean(frame));
+              if (frame) editTimer = setTimeout(nextEdit, tokenDelay);
+              else nextEdit = undefined;
+            };
+            editTimer = setTimeout(nextEdit, leadIn);
+            duration = Math.max(duration, leadIn + frames.length * tokenDelay + 3300);
+            return;
+          }
+        }
+        const style = step.transfer?.to === index ? "awaiting-copy"
+          : step.transfer?.from === index ? "focus"
+          : step.rewrite?.pane === index ? "added"
+          : pane.tone ?? "focus";
+        renderLines(view, pane, style);
+      });
+      if (step.transfer) {
+        flyCopy(views, step.transfer);
+        duration = Math.max(duration, 4300);
+      }
+      return duration;
+    }
+
+    let stepDuration;
+    function setPlaying(value) {
+      playing = value;
+      clearTimeout(stepTimer);
+      byId("play").textContent = playing ? "Pause" : position === steps.length - 1 ? "Replay" : "Play";
+      if (playing) {
+        stepTimer = setTimeout(() => {
+          if (position === steps.length - 1) setPlaying(false);
+          else goTo(position + 1, true);
+        }, stepDuration);
+      }
+    }
+
+    function goTo(index, autoplay = false) {
+      position = index;
+      stepDuration = renderStep();
+      setPlaying(autoplay);
+    }
+
+    for (const [index, step] of steps.entries()) {
+      if (!step.chapter) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = step.chapter;
+      button.addEventListener("click", () => goTo(index));
+      byId("chapters").append(button);
+      chapterButtons.push({ index, button });
+    }
+    byId("chapters").hidden = !chapterButtons.length;
+    byId("play").addEventListener("click", () => {
+      if (!playing && position === steps.length - 1) return goTo(0, true);
+      if (playing) {
+        flight?.animation.pause();
+        clearTimeout(editTimer);
+      } else {
+        flight?.animation.play();
+        if (nextEdit) {
+          clearTimeout(editTimer);
+          editTimer = setTimeout(nextEdit, tokenDelay);
+        }
+      }
+      setPlaying(!playing);
+    });
+    byId("back").addEventListener("click", () => goTo(position - 1));
+    byId("next").addEventListener("click", () => goTo(position + 1));
+    byId("restart").addEventListener("click", () => goTo(0));
+    goTo(0);
+  </script>
+</body>
+</html>
