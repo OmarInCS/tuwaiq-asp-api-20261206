@@ -24,9 +24,9 @@ namespace ClinicApp.Controllers
 
         [HttpGet]
         [ProducesResponseType<List<AppointmentReadDto>>(StatusCodes.Status200OK)]
-        public ActionResult GetMany()
+        public ActionResult GetMany([FromQuery] AppointmentQueryDto query)
         {
-            return Ok(service.GetMany());
+            return Ok(service.GetMany(query));
         }
 
 

@@ -13,9 +13,15 @@ public class AppointmentService
         this.context = context;
     }
 
-    public List<AppointmentReadDto> GetMany()
+    public List<AppointmentReadDto> GetMany(AppointmentQueryDto query)
     {
-        return context.Appointments.Select(a => a.ToReadDto()).ToList();
+        return context.Appointments
+                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)
+                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)
+                    .Where(a => query.Status == null || a.Status == query.Status)
+                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)
+                    .Where(a => query.ScheduledTo == null || a.ScheduledAt <= query.ScheduledTo)
+                    .Select(a => a.ToReadDto()).ToList();
     }
 
     public AppointmentReadDto? GetOne(int id)
