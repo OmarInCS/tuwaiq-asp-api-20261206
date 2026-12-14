@@ -13,15 +13,31 @@ public class AppointmentService
         this.context = context;
     }
 
-    public List<AppointmentReadDto> GetMany(AppointmentQueryDto query)
+    public AppointmentListDto GetMany(AppointmentQueryDto query)
     {
-        return context.Appointments
+
+
+        var initQuery = context.Appointments
                     .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)
                     .Where(a => query.PatientId == null || a.PatientId == query.PatientId)
                     .Where(a => query.Status == null || a.Status == query.Status)
                     .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)
-                    .Where(a => query.ScheduledTo == null || a.ScheduledAt <= query.ScheduledTo)
-                    .Select(a => a.ToReadDto()).ToList();
+                    .Where(a => query.ScheduledTo == null || a.ScheduledAt <= query.ScheduledTo);
+
+        query.TotalRows = initQuery.Count();
+
+        var appointments = initQuery
+                    .OrderBy(a => a.Id)
+                    .Skip(query.SkipRows)
+                    .Take(query.PageSize)
+                    .Select(a => a.ToReadDto())
+                    .ToList();
+
+        return new AppointmentListDto
+        {
+            Data = appointments,
+            Query = query
+        };
     }
 
     public AppointmentReadDto? GetOne(int id)

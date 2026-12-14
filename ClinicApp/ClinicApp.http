@@ -1,6 +1,6 @@
 @ClinicApp_HostAddress = http://localhost:5010/api
 
-GET {{ClinicApp_HostAddress}}/appointments/?patientId=1111&status=Completed
+GET {{ClinicApp_HostAddress}}/appointments/?page=2
 Accept: application/json
 
 ###

@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Code change walkthrough</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #14263a;
+      --muted: #506078;
+      --accent: #075d53;
+      --paper: #f5f3ee;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 1360px; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    h1 { font-size: clamp(1.75rem, 4vw, 2.8rem); letter-spacing: -.04em; line-height: 1.08; margin: 0 0 .45rem; }
+    h2, p { margin: 0; }
+    header p, .status { color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 1.25rem 0 .7rem; }
+    button {
+      font: inherit; font-size: .875rem; font-weight: 650; color: var(--ink);
+      border: 1px solid #c7cfd4; border-radius: .55rem; background: white; padding: .45rem .8rem; cursor: pointer;
+    }
+    button:focus-visible, .code:focus-visible { outline: 3px solid #3686d0; outline-offset: 2px; }
+    button:disabled { opacity: .48; cursor: default; }
+    #play { background: var(--accent); color: white; min-width: 6.5rem; border-color: transparent; }
+    .status { margin-inline-start: auto; font-size: .85rem; font-variant-numeric: tabular-nums; }
+    .chapters { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
+    .chapters button { font-size: .78rem; padding: .32rem .63rem; }
+    .chapters [aria-current="step"] { color: var(--accent); background: #dcefe8; border-color: #87b8a9; }
+    .caption {
+      background: white; border: 1px solid #dce3e5; border-radius: .75rem;
+      border-inline-start: 4px solid var(--accent); padding: .75rem 1rem; min-height: 6.4rem; margin-bottom: .85rem;
+    }
+    .caption h2 { font-size: 1rem; margin-bottom: .2rem; }
+    .caption p { color: var(--muted); max-width: 85ch; font-size: .94rem; }
+    .caption p[dir="rtl"] { margin-left: auto; }
+    .editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+    .editor { border-radius: .8rem; min-width: 0; overflow: hidden; border: 1px solid #2b4156; background: #111e2d; color: #dce7f4; }
+    .file-bar { background: #1b2d40; padding: .55rem .8rem; display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
+    .file-bar h2 { font: 650 .9rem/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    .code { height: clamp(19rem, 49vh, 38rem); overflow: auto; overscroll-behavior: contain; margin: 0; padding: .6rem 0; }
+    .code code { display: block; min-width: max-content; font: .85rem/1.52 Consolas, "Liberation Mono", monospace; }
+    .line { display: block; min-height: 1.52em; padding: 0 .75rem 0 0; border-inline-start: 3px solid transparent; }
+    .line::before {
+      content: attr(data-number); display: inline-block; width: 3.15em; padding-inline-end: .95em;
+      text-align: right; color: #8ba3ba; user-select: none;
+    }
+    .focus { background: #243e5b; border-color: #78baff; }
+    .added { background: #164337; border-color: #74d5ad; }
+    .editing { background: #192c3f; border-color: #52769b; }
+    .awaiting-copy { visibility: hidden; }
+    .token-insert { background: #24604c; color: #e7fff2; border-radius: .15em; }
+    .token-delete { background: #783747; color: #ffe9ee; border-radius: .15em; text-decoration: line-through; }
+    .removing { background: #552c3c; border-color: #ee8a9d; text-decoration: line-through; }
+    .pending { display: grid; place-items: center; min-height: clamp(19rem, 49vh, 38rem); color: #a8bacd; padding: 1rem; text-align: center; }
+    .arrive { animation: appear .65s ease-out both; }
+    .transfer {
+      position: fixed; inset: 0 auto auto 0; z-index: 2; pointer-events: none;
+      border: 1px solid #8fe3ca; border-radius: .55rem; padding: .42rem .7rem;
+      background: #0d544a; color: white; font: 700 .8rem/1.4 system-ui, sans-serif;
+      box-shadow: 0 .4rem 1.2rem #07152350;
+    }
+    [hidden] { display: none !important; }
+    @keyframes appear { from { opacity: .2; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+    @media (max-width: 730px) {
+      .editors { grid-template-columns: 1fr; }
+      .code, .pending { height: 15.5rem; min-height: 15.5rem; }
+      .status { margin-inline-start: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .arrive { animation: none; } }
+    .editors.single { grid-template-columns: minmax(0, 1fr); }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1 id="title"></h1><p id="intro"></p></header>
+    <div class="controls" aria-label="Animation controls">
+      <button id="play" type="button">Play</button>
+      <button id="back" type="button">Back</button>
+      <button id="next" type="button">Next</button>
+      <button id="restart" type="button">Restart</button>
+      <span id="status" class="status"></span>
+    </div>
+    <nav id="chapters" class="chapters" aria-label="Jump to a chapter"></nav>
+    <section class="caption" aria-live="polite" aria-atomic="true">
+      <h2 id="step-title"></h2>
+      <p id="step-text"></p>
+    </section>
+    <div id="editors" class="editors"></div>
+    <noscript>Enable JavaScript to play or step through this walkthrough.</noscript>
+  </main>
+  <script id="storyboard" type="application/json">{"title":"Appointment Filtering and Pagination","intro":"Lesson 1 adds query filters. Lesson 2 builds on them to paginate the results.","captionLanguage":"ar","captionDirection":"rtl","tokenDelay":85,"steps":[{"title":"Before Filtering","panes":[{"file":"ClinicApp/Controllers/AppointmentsController.cs","startLine":25,"code":"        [HttpGet]\n        [ProducesResponseType\u003cList\u003cAppointmentReadDto>>(StatusCodes.Status200OK)]\n        public ActionResult GetMany()\n        {\n            return Ok(service.GetMany());\n        }","focus":[27,29]},{"file":"ClinicApp/Services/AppointmentService.cs","startLine":16,"code":"    public List\u003cAppointmentReadDto> GetMany()\n    {\n        return context.Appointments.Select(a => a.ToReadDto()).ToList();\n    }","focus":[18,18]}],"duration":9500,"text":"كان |GET /api/appointments| يستدعي |GetMany()| من دون تمرير خيارات استعلام. كانت الخدمة تقرأ جميع المواعيد وتعيدها في قائمة.","chapter":"Lesson 1 ? Query Filters"},{"title":"Create the Query File","panes":[{"file":"ClinicApp/DTOs/AppointmentQueryDto.cs","code":"","pending":true}],"duration":6500,"text":"أنشئ ملف |AppointmentQueryDto.cs| لجمع الفلاتر التي يستطيع العميل إرسالها في عنوان الطلب."},{"title":"Define Optional Filters","panes":[{"file":"ClinicApp/DTOs/AppointmentQueryDto.cs","startLine":1,"code":"\n\nusing System.ComponentModel.DataAnnotations;\n\nnamespace ClinicApp.DTOs\n{\n\n    public class AppointmentQueryDto\n    {\n        public int? DoctorId { get; set; }\n\n        public int? PatientId { get; set; }\n\n        public DateTime? ScheduledFrom { get; set; }\n\n        public DateTime? ScheduledTo { get; set; }\n\n        public string? Status { get; set; }\n\n    }\n    \n}","focus":[10,18],"tone":"added"}],"duration":10000,"text":"أضف حقول التصفية حسب الطبيب والمريض وحالة الموعد ونطاق وقته. علامة |?| تسمح بترك الحقل دون قيمة، وعندها تتجاهل الخدمة الفلتر المقابل."},{"title":"Filter the Appointments","panes":[{"file":"ClinicApp/Services/AppointmentService.cs","startLine":16,"code":"    public List\u003cAppointmentReadDto> GetMany(AppointmentQueryDto query)\n    {\n        return context.Appointments\n                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)\n                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)\n                    .Where(a => query.Status == null || a.Status == query.Status)\n                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)\n                    .Where(a => query.ScheduledTo == null || a.ScheduledAt \u003c= query.ScheduledTo)\n                    .Select(a => a.ToReadDto()).ToList();\n    }","focus":[16,24]}],"duration":17000,"text":"مرّر |query| إلى الخدمة واستخدم |Where| لكل فلتر. يمر الموعد إذا كانت قيمة الفلتر |null| أو إذا حقّق الشرط. يشمل نطاق الوقت الحدّين بفضل |>=| و|\u003c=|. ستظهر نتيجة التغيير بعد ربط الخدمة بالواجهة في الخطوة التالية.","rewrite":{"pane":0,"before":"    public List\u003cAppointmentReadDto> GetMany()\n    {\n        return context.Appointments.Select(a => a.ToReadDto()).ToList();"}},{"title":"Bind the Query in the Controller","panes":[{"file":"ClinicApp/Controllers/AppointmentsController.cs","startLine":25,"code":"        [HttpGet]\n        [ProducesResponseType\u003cList\u003cAppointmentReadDto>>(StatusCodes.Status200OK)]\n        public ActionResult GetMany([FromQuery] AppointmentQueryDto query)\n        {\n            return Ok(service.GetMany(query));\n        }","focus":[27,29]}],"duration":12000,"text":"تقرأ |[FromQuery]| الفلاتر من عنوان الطلب وتضعها في |AppointmentQueryDto|. تمرّر دالة الواجهة هذا الكائن إلى |service.GetMany(query)| وتعيد قائمة المواعيد المطابقة.","rewrite":{"pane":0,"before":"        public ActionResult GetMany()\n        {\n            return Ok(service.GetMany());"}},{"title":"Try the Filtered GET Request","panes":[{"file":"ClinicApp/ClinicApp.http","startLine":3,"code":"GET {{ClinicApp_HostAddress}}/appointments/?patientId=1111&status=Completed\nAccept: application/json","focus":[3,3]}],"duration":10000,"text":"جرّب طلب |GET| في |ClinicApp.http|. يجمع الطلب بين شرطين، أن يكون المريض |1111| وأن تكون حالة الموعد |Completed|.","rewrite":{"pane":0,"before":"GET {{ClinicApp_HostAddress}}/appointments/"}},{"title":"Update the POST Example","panes":[{"file":"ClinicApp/ClinicApp.http","startLine":13,"code":"POST {{ClinicApp_HostAddress}}/appointments/\nAccept: application/json\nContent-Type: application/json\n\n{\n    \"doctorId\": 103,\n    \"patientId\": 1112,\n    \"scheduledAt\": \"2026-12-16T16:00\"\n}","focus":[18,20]}],"duration":9500,"text":"حدّث قيم مثال |POST| لتجربة إنشاء موعد للطبيب |103| والمريض |1112| في الوقت |2026-12-16T16:00|.","rewrite":{"pane":0,"before":"    \"doctorId\": 101,\n    \"patientId\": 1111,\n    \"scheduledAt\": \"2026-12-18T16:00\""}},{"title":"Update the PATCH Example","panes":[{"file":"ClinicApp/ClinicApp.http","startLine":25,"code":"PATCH {{ClinicApp_HostAddress}}/appointments/5\nAccept: application/json\nContent-Type: application/json\n\n{\n    \"status\": \"Completed\"\n}","focus":[25,30]}],"duration":8500,"text":"حدّث مثال |PATCH| ليستهدف الموعد رقم |5| ويضبط حالته على |Completed|.","rewrite":{"pane":0,"before":"PATCH {{ClinicApp_HostAddress}}/appointments/8\nAccept: application/json\nContent-Type: application/json\n\n{\n    \"status\": \"Cancelled\""}},{"title":"Practice ? Apply the Query Filters","panes":[{"file":"ClinicApp/ClinicApp.http","startLine":3,"code":"GET {{ClinicApp_HostAddress}}/appointments/?patientId=1111&status=Completed\nAccept: application/json","focus":[3,3]},{"file":"ClinicApp/Controllers/AppointmentsController.cs","startLine":25,"code":"        [HttpGet]\n        [ProducesResponseType\u003cList\u003cAppointmentReadDto>>(StatusCodes.Status200OK)]\n        public ActionResult GetMany([FromQuery] AppointmentQueryDto query)\n        {\n            return Ok(service.GetMany(query));\n        }","focus":[26,26]}],"duration":16000,"text":"قبل المتابعة، نفّذ طلب |GET| بالفلاتر الموضّحة. تأكّد أن الاستجابة مصفوفة وأن كل موعد فيها يطابق الشرطين. إذا لم تجد نتائج، جرّب معرّف مريض وحالة موجودين في قاعدة بياناتك. احذف فلتر الحالة وأعد الطلب لتلاحظ أثره. عندما تنتهي، اضغط |Continue|.","chapter":"Practice ? Filters","pauseAfter":true},{"title":"Choose a Page and Page Size","panes":[{"file":"ClinicApp/DTOs/AppointmentQueryDto.cs","startLine":1,"code":"\n\nusing System.ComponentModel.DataAnnotations;\n\nnamespace ClinicApp.DTOs\n{\n\n    public class AppointmentQueryDto\n    {\n        public int? DoctorId { get; set; }\n\n        public int? PatientId { get; set; }\n\n        public DateTime? ScheduledFrom { get; set; }\n\n        public DateTime? ScheduledTo { get; set; }\n\n        public string? Status { get; set; }\n\n\n        public int Page { get; set; } = 1;\n\n        public int PageSize { get; set; } = 5;\n    }\n    \n}","focus":[21,23]}],"duration":11500,"text":"نبدأ من الاستعلام المصفّى الذي طبّقته في الدرس الأول. أضف |Page| لاختيار رقم الصفحة و|PageSize| لاختيار حجمها. القيم الافتراضية هي الصفحة الأولى وخمس نتائج لكل صفحة.","chapter":"Lesson 2 ? Pagination","rewrite":{"pane":0,"before":""}},{"title":"Calculate Pagination Metadata","panes":[{"file":"ClinicApp/DTOs/AppointmentQueryDto.cs","startLine":1,"code":"\n\nusing System.ComponentModel.DataAnnotations;\n\nnamespace ClinicApp.DTOs\n{\n\n    public class AppointmentQueryDto\n    {\n        public int? DoctorId { get; set; }\n\n        public int? PatientId { get; set; }\n\n        public DateTime? ScheduledFrom { get; set; }\n\n        public DateTime? ScheduledTo { get; set; }\n\n        public string? Status { get; set; }\n\n\n        public int Page { get; set; } = 1;\n\n        public int PageSize { get; set; } = 5;\n\n        public int TotalRows { get; set; }\n\n        public int TotalPages => (int) Math.Ceiling(TotalRows / (double) PageSize);\n\n        public int SkipRows => (Page - 1) * PageSize;\n\n        public bool HasNext => Page \u003c TotalPages;\n\n        public bool HasPrevious => Page > 1;\n    }\n    \n}","focus":[25,33]}],"duration":17000,"text":"تخزّن |TotalRows| عدد المواعيد المطابقة، وتحسب |TotalPages| عدد الصفحات بالتقريب للأعلى. تحدد |SkipRows| عدد النتائج التي تسبق الصفحة المطلوبة، وتبيّن |HasNext| و|HasPrevious| إمكان التنقّل إلى الصفحتين التالية والسابقة.","rewrite":{"pane":0,"before":""}},{"title":"Create the Response File","panes":[{"file":"ClinicApp/DTOs/AppointmentListDto.cs","code":"","pending":true}],"duration":6500,"text":"أنشئ ملف |AppointmentListDto.cs| حتى تعيد مواعيد الصفحة ومعلومات الاستعلام في استجابة واحدة."},{"title":"Define Data and Query","panes":[{"file":"ClinicApp/DTOs/AppointmentListDto.cs","startLine":1,"code":"using System;\n\nnamespace ClinicApp.DTOs;\n\npublic class AppointmentListDto\n{\n    public List\u003cAppointmentReadDto> Data { get; set; } = new();\n\n    public AppointmentQueryDto Query { get; set; } = null!;\n}","focus":[5,9],"tone":"added"}],"duration":8500,"text":"عرّف |Data| لتحتوي على مواعيد الصفحة و|Query| لتحتوي على الفلاتر ومعلومات تقسيم النتائج."},{"title":"Keep the Filtered Query","panes":[{"file":"ClinicApp/Services/AppointmentService.cs","startLine":16,"code":"    public List\u003cAppointmentReadDto> GetMany(AppointmentQueryDto query)\n    {\n        var initQuery = context.Appointments\n                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)\n                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)\n                    .Where(a => query.Status == null || a.Status == query.Status)\n                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)\n                    .Where(a => query.ScheduledTo == null || a.ScheduledAt \u003c= query.ScheduledTo);\n\n        return initQuery\n                    .Select(a => a.ToReadDto()).ToList();\n    }","focus":[18,26]}],"duration":10500,"text":"احتفظ بشروط |Where| في |initQuery|. سنستخدم الاستعلام المصفّى نفسه لحساب الإجمالي وجلب مواعيد الصفحة.","rewrite":{"pane":0,"before":"        return context.Appointments\n                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)\n                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)\n                    .Where(a => query.Status == null || a.Status == query.Status)\n                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)\n                    .Where(a => query.ScheduledTo == null || a.ScheduledAt \u003c= query.ScheduledTo)\n                    .Select(a => a.ToReadDto()).ToList();"}},{"title":"Count Matching Appointments","panes":[{"file":"ClinicApp/Services/AppointmentService.cs","startLine":16,"code":"    public List\u003cAppointmentReadDto> GetMany(AppointmentQueryDto query)\n    {\n        var initQuery = context.Appointments\n                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)\n                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)\n                    .Where(a => query.Status == null || a.Status == query.Status)\n                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)\n                    .Where(a => query.ScheduledTo == null || a.ScheduledAt \u003c= query.ScheduledTo);\n\n        query.TotalRows = initQuery.Count();\n\n        return initQuery\n                    .Select(a => a.ToReadDto()).ToList();\n    }","focus":[25,25]}],"duration":9500,"text":"استدعِ |Count()| بعد تطبيق الفلاتر وقبل اقتطاع الصفحة. إذا طابق الفلتر 12 موعدًا وكان حجم الصفحة 5، فسيكون الإجمالي 12 موعدًا موزّعة على 3 صفحات.","rewrite":{"pane":0,"before":""}},{"title":"Order by Time and ID","panes":[{"file":"ClinicApp/Services/AppointmentService.cs","startLine":16,"code":"    public List\u003cAppointmentReadDto> GetMany(AppointmentQueryDto query)\n    {\n        var initQuery = context.Appointments\n                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)\n                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)\n                    .Where(a => query.Status == null || a.Status == query.Status)\n                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)\n                    .Where(a => query.ScheduledTo == null || a.ScheduledAt \u003c= query.ScheduledTo);\n\n        query.TotalRows = initQuery.Count();\n\n        return initQuery.OrderBy(a => a.ScheduledAt)\n                                    .ThenBy(a => a.Id)\n                                    .Select(a => a.ToReadDto())\n                                    .ToList();\n    }","focus":[27,30]}],"duration":9500,"text":"رتّب المواعيد حسب وقتها باستخدام |OrderBy|، واستخدم |ThenBy| لترتيب المواعيد ذات الوقت نفسه حسب المعرّف. هكذا تختار الصفحة على أساس ترتيب محدد.","rewrite":{"pane":0,"before":"        return initQuery\n                    .Select(a => a.ToReadDto()).ToList();"}},{"title":"Skip and Take a Page","panes":[{"file":"ClinicApp/Services/AppointmentService.cs","startLine":16,"code":"    public List\u003cAppointmentReadDto> GetMany(AppointmentQueryDto query)\n    {\n        var initQuery = context.Appointments\n                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)\n                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)\n                    .Where(a => query.Status == null || a.Status == query.Status)\n                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)\n                    .Where(a => query.ScheduledTo == null || a.ScheduledAt \u003c= query.ScheduledTo);\n\n        query.TotalRows = initQuery.Count();\n\n        return initQuery.OrderBy(a => a.ScheduledAt)\n                                    .ThenBy(a => a.Id)\n                                    .Skip(query.SkipRows)\n                                    .Take(query.PageSize) \n                                    .Select(a => a.ToReadDto())\n                                    .ToList();\n    }","focus":[29,30]}],"duration":10000,"text":"في الصفحة الثانية بحجم 5، تتخطّى |Skip| أول خمس نتائج، ثم تأخذ |Take| ما يصل إلى خمس نتائج. يحوّل |Select| المواعيد المختارة إلى |AppointmentReadDto|، وتنفّذ |ToList()| استعلام الصفحة.","rewrite":{"pane":0,"before":""}},{"title":"Return Data and Query","panes":[{"file":"ClinicApp/Services/AppointmentService.cs","startLine":16,"code":"    public AppointmentListDto GetMany(AppointmentQueryDto query)\n    {\n        var initQuery = context.Appointments\n                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)\n                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)\n                    .Where(a => query.Status == null || a.Status == query.Status)\n                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)\n                    .Where(a => query.ScheduledTo == null || a.ScheduledAt \u003c= query.ScheduledTo);\n\n        query.TotalRows = initQuery.Count();\n\n        var appointments = initQuery.OrderBy(a => a.ScheduledAt)\n                                    .ThenBy(a => a.Id)\n                                    .Skip(query.SkipRows)\n                                    .Take(query.PageSize) \n                                    .Select(a => a.ToReadDto())\n                                    .ToList();\n\n        return new AppointmentListDto\n        {\n            Data = appointments,\n            Query = query\n        };\n    }","focus":[27,38]}],"duration":10500,"text":"غيّر نوع الإرجاع إلى |AppointmentListDto|. ضع المواعيد المختارة في |Data| وأعد |query| في |Query| بعد تسجيل العدد الإجمالي فيه.","rewrite":{"pane":0,"before":"        return initQuery.OrderBy(a => a.ScheduledAt)\n                                    .ThenBy(a => a.Id)\n                                    .Skip(query.SkipRows)\n                                    .Take(query.PageSize) \n                                    .Select(a => a.ToReadDto())\n                                    .ToList();"}},{"title":"Update the API Contract","panes":[{"file":"ClinicApp/Controllers/AppointmentsController.cs","startLine":25,"code":"        [HttpGet]\n        [ProducesResponseType\u003cAppointmentListDto>(StatusCodes.Status200OK)]\n        public ActionResult GetMany([FromQuery] AppointmentQueryDto query)\n        {\n            return Ok(service.GetMany(query));\n        }","focus":[26,26]}],"duration":11000,"text":"حدّث |ProducesResponseType| ليصف استجابة |200 OK| في |OpenAPI| بالنوع الجديد. تقرأ الواجهة الآن قيم الصفحة من |AppointmentQueryDto| بالطريقة نفسها التي تقرأ بها الفلاتر.","rewrite":{"pane":0,"before":"        [ProducesResponseType\u003cList\u003cAppointmentReadDto>>(StatusCodes.Status200OK)]"}},{"title":"Practice ? Request the Second Page","panes":[{"file":"ClinicApp/ClinicApp.http","startLine":3,"code":"GET {{ClinicApp_HostAddress}}/appointments/?patientId=1111&status=Completed\nAccept: application/json","focus":[3,3]},{"file":"ClinicApp/Services/AppointmentService.cs","startLine":16,"code":"    public AppointmentListDto GetMany(AppointmentQueryDto query)\n    {\n        var initQuery = context.Appointments\n                    .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)\n                    .Where(a => query.PatientId == null || a.PatientId == query.PatientId)\n                    .Where(a => query.Status == null || a.Status == query.Status)\n                    .Where(a => query.ScheduledFrom == null || a.ScheduledAt >= query.ScheduledFrom)\n                    .Where(a => query.ScheduledTo == null || a.ScheduledAt \u003c= query.ScheduledTo);\n\n        query.TotalRows = initQuery.Count();\n\n        var appointments = initQuery.OrderBy(a => a.ScheduledAt)\n                                    .ThenBy(a => a.Id)\n                                    .Skip(query.SkipRows)\n                                    .Take(query.PageSize) \n                                    .Select(a => a.ToReadDto())\n                                    .ToList();\n\n        return new AppointmentListDto\n        {\n            Data = appointments,\n            Query = query\n        };\n    }","focus":[34,38]}],"duration":18000,"text":"أعد طلب |GET| من التمرين الأول وأضف |&page=2&pageSize=2|. إذا كان لديك خمس نتائج مطابقة، فتوقّع أن تحتوي |Data| على النتيجتين الثالثة والرابعة بعد الترتيب، وأن يشير |Query| إلى خمس نتائج موزّعة على ثلاث صفحات. قارن الإجمالي بحجم الصفحة التي استلمتها.","chapter":"Practice ? Pagination"}]}</script>
+  <script>
+    const byId = id => document.getElementById(id);
+    const { title, intro, captionLanguage = "en", captionDirection, tokenDelay = 200, steps } =
+      JSON.parse(byId("storyboard").textContent);
+    const editors = byId("editors");
+    const caption = byId("step-text");
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const chapterButtons = [];
+    const leadIn = 550;
+    let position = 0;
+    let playing = false;
+    let stepTimer;
+    let editTimer;
+    let nextEdit;
+    let flight;
+
+    document.title = byId("title").textContent = title;
+    byId("intro").textContent = intro ?? "";
+    caption.lang = captionLanguage;
+    caption.dir = captionDirection ?? (/^(ar|fa|he|ur)(-|$)/i.test(captionLanguage) ? "rtl" : "ltr");
+
+    function editFrames(before, after) {
+      const tokenize = value => value.match(/\n|[^\S\n]+|[\p{L}\p{N}_]+|[^\s]/gu) ?? [];
+      const original = tokenize(before);
+      const target = tokenize(after);
+      const shared = Array.from({ length: original.length + 1 }, () => new Uint16Array(target.length + 1));
+      for (let row = original.length - 1; row >= 0; row--) {
+        for (let column = target.length - 1; column >= 0; column--) {
+          shared[row][column] = original[row] === target[column]
+            ? 1 + shared[row + 1][column + 1]
+            : Math.max(shared[row + 1][column], shared[row][column + 1]);
+        }
+      }
+      const frames = [];
+      let prefix = "";
+      let row = 0;
+      let column = 0;
+      while (row < original.length || column < target.length) {
+        if (row < original.length && original[row] === target[column]) {
+          prefix += original[row++];
+          column++;
+          continue;
+        }
+        // Keep shared tokens in place while showing each changed token at the edit point.
+        const remove = row < original.length &&
+          (column === target.length || shared[row + 1][column] >= shared[row][column + 1]);
+        const start = prefix.length;
+        const token = remove ? original[row] : target[column++];
+        if (!remove) prefix += token;
+        if (token.trim()) {
+          frames.push({
+            value: prefix + original.slice(row).join(""),
+            mark: { start, end: start + token.length, kind: remove ? "delete" : "insert" }
+          });
+        }
+        if (remove) row++;
+      }
+      return frames;
+    }
+
+    function paneBounds(pane) {
+      return pane.focus.map(line => line - (pane.startLine ?? 1));
+    }
+
+    function rewriteParts(pane) {
+      const lines = pane.code.split("\n");
+      const [first, last] = paneBounds(pane);
+      return {
+        first,
+        before: lines.slice(0, first),
+        focus: lines.slice(first, last + 1).join("\n"),
+        after: lines.slice(last + 1)
+      };
+    }
+
+    function renderLines(view, pane, style, frame, follow = false) {
+      let lines = pane.code.split("\n");
+      let bounds = pane.focus && paneBounds(pane);
+      let offset = 0;
+      if (frame) {
+        const parts = rewriteParts(pane);
+        const changed = frame.value.split("\n");
+        lines = [...parts.before, ...changed, ...parts.after];
+        bounds = [parts.first, parts.first + changed.length - 1];
+      }
+      const content = document.createDocumentFragment();
+      let target;
+      for (const [index, value] of lines.entries()) {
+        const line = document.createElement("span");
+        line.className = "line";
+        line.dataset.number = index + (pane.startLine ?? 1);
+        if (bounds && index >= bounds[0] && index <= bounds[1]) {
+          line.classList.add(style);
+          const mark = frame?.mark;
+          if (mark && mark.start >= offset && mark.start < offset + value.length) {
+            const edit = document.createElement("span");
+            edit.className = "token-" + mark.kind;
+            edit.textContent = value.slice(mark.start - offset, mark.end - offset);
+            line.append(value.slice(0, mark.start - offset), edit, value.slice(mark.end - offset));
+            target = line;
+          } else {
+            line.textContent = value;
+            target ??= line;
+          }
+          offset += value.length + 1;
+        } else {
+          line.textContent = value;
+        }
+        content.append(line);
+      }
+      const previous = view.pre.scrollTop;
+      view.code.replaceChildren(content);
+      view.pre.scrollTop = previous;
+      if (!target) return;
+      const item = target.getBoundingClientRect();
+      const box = view.pre.getBoundingClientRect();
+      if (!follow || item.top < box.top + 10 || item.bottom > box.bottom - 12) {
+        view.pre.scrollTop += item.top - box.top - 32;
+      }
+    }
+
+    function createPane(pane) {
+      const section = document.createElement("section");
+      section.className = "editor";
+      const bar = document.createElement("div");
+      bar.className = "file-bar";
+      const name = document.createElement("h2");
+      name.textContent = pane.file;
+      bar.append(name);
+      const pre = document.createElement("pre");
+      pre.className = "code";
+      pre.dir = "ltr";
+      pre.tabIndex = 0;
+      pre.setAttribute("aria-label", pane.file);
+      const code = document.createElement("code");
+      pre.append(code);
+      const pending = document.createElement("div");
+      pending.className = "pending";
+      pending.textContent = "This file will appear here.";
+      pending.hidden = !pane.pending;
+      pre.hidden = Boolean(pane.pending);
+      section.append(bar, pre, pending);
+      return { section, pre, code };
+    }
+
+    function flyCopy(views, transfer) {
+      const origin = views[transfer.from].code.querySelector(".focus");
+      const destination = views[transfer.to].code.querySelector(".awaiting-copy");
+      const reveal = () => {
+        for (const line of views[transfer.to].code.querySelectorAll(".awaiting-copy")) {
+          line.classList.replace("awaiting-copy", "added");
+        }
+      };
+      if (!origin || !destination || reducedMotion.matches) return reveal();
+      const chip = document.createElement("div");
+      chip.className = "transfer";
+      chip.textContent = transfer.label ? "Copying " + transfer.label : "Copying code";
+      chip.setAttribute("aria-hidden", "true");
+      document.body.append(chip);
+      if (!chip.animate) {
+        chip.remove();
+        return reveal();
+      }
+      const point = node => {
+        const rect = node.getBoundingClientRect();
+        const x = Math.max(8, Math.min(rect.left + 44, innerWidth - chip.offsetWidth - 8));
+        const y = Math.max(8, Math.min(rect.top + 10, innerHeight - chip.offsetHeight - 8));
+        return "translate(" + x + "px, " + y + "px)";
+      };
+      const animation = chip.animate([
+        { transform: point(origin), opacity: .3 },
+        { transform: point(destination), opacity: 1 }
+      ], { duration: 1550, easing: "ease-in-out" });
+      flight = { chip, animation };
+      animation.onfinish = () => {
+        flight = undefined;
+        chip.remove();
+        reveal();
+      };
+    }
+
+    function renderStep() {
+      const step = steps[position];
+      clearTimeout(editTimer);
+      nextEdit = undefined;
+      flight?.animation.cancel();
+      flight?.chip.remove();
+      flight = undefined;
+      byId("step-title").textContent = step.title;
+      caption.replaceChildren(...step.text.split("|").map((part, index) => {
+        if (index % 2 === 0) return document.createTextNode(part);
+        const inline = document.createElement("code");
+        inline.dir = "ltr";
+        inline.textContent = part;
+        return inline;
+      }));
+      byId("status").textContent = "Step " + (position + 1) + " of " + steps.length;
+      byId("back").disabled = position === 0;
+      byId("next").disabled = position === steps.length - 1;
+      let chapter;
+      for (const item of chapterButtons) {
+        item.button.removeAttribute("aria-current");
+        if (item.index <= position) chapter = item;
+      }
+      chapter?.button.setAttribute("aria-current", "step");
+
+      const views = step.panes.map(createPane);
+      editors.classList.toggle("single", views.length === 1);
+      editors.replaceChildren(...views.map(view => view.section));
+      let duration = step.duration ?? 6500;
+      step.panes.forEach((pane, index) => {
+        const view = views[index];
+        if (pane.pending) return;
+        const previousPanes = steps[position - 1]?.panes;
+        if (previousPanes && !previousPanes.some(previous => previous.file === pane.file && !previous.pending)) {
+          view.section.classList.add("arrive");
+        }
+        if (step.rewrite?.pane === index && !reducedMotion.matches) {
+          const frames = editFrames(step.rewrite.before, rewriteParts(pane).focus);
+          if (frames.length) {
+            renderLines(view, pane, "editing", { value: step.rewrite.before });
+            let frameIndex = 0;
+            nextEdit = () => {
+              const frame = frames[frameIndex++];
+              renderLines(view, pane, frame ? "editing" : "added", frame, Boolean(frame));
+              if (frame) editTimer = setTimeout(nextEdit, tokenDelay);
+              else nextEdit = undefined;
+            };
+            editTimer = setTimeout(nextEdit, leadIn);
+            duration = Math.max(duration, leadIn + frames.length * tokenDelay + 3300);
+            return;
+          }
+        }
+        const style = step.transfer?.to === index ? "awaiting-copy"
+          : step.transfer?.from === index ? "focus"
+          : step.rewrite?.pane === index ? "added"
+          : pane.tone ?? "focus";
+        renderLines(view, pane, style);
+      });
+      if (step.transfer) {
+        flyCopy(views, step.transfer);
+        duration = Math.max(duration, 4300);
+      }
+      return duration;
+    }
+
+    let stepDuration;
+    function setPlaying(value) {
+      playing = value;
+      clearTimeout(stepTimer);
+      byId("play").textContent = playing ? "Pause" : position === steps.length - 1 ? "Replay" : steps[position].pauseAfter ? "Continue" : "Play";
+      if (playing) {
+        stepTimer = setTimeout(() => {
+          if (position === steps.length - 1) setPlaying(false);
+          else goTo(position + 1, true);
+        }, stepDuration);
+      }
+    }
+
+    function goTo(index, autoplay = false) {
+      position = index;
+      stepDuration = renderStep();
+      setPlaying(autoplay && !steps[position].pauseAfter);
+    }
+
+    for (const [index, step] of steps.entries()) {
+      if (!step.chapter) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = step.chapter;
+      button.addEventListener("click", () => goTo(index));
+      byId("chapters").append(button);
+      chapterButtons.push({ index, button });
+    }
+    byId("chapters").hidden = !chapterButtons.length;
+    byId("play").addEventListener("click", () => {
+      if (!playing && position === steps.length - 1) return goTo(0, true);
+      if (!playing && steps[position].pauseAfter) return goTo(position + 1, true);
+      if (playing) {
+        flight?.animation.pause();
+        clearTimeout(editTimer);
+      } else {
+        flight?.animation.play();
+        if (nextEdit) {
+          clearTimeout(editTimer);
+          editTimer = setTimeout(nextEdit, tokenDelay);
+        }
+      }
+      setPlaying(!playing);
+    });
+    byId("back").addEventListener("click", () => goTo(position - 1));
+    byId("next").addEventListener("click", () => goTo(position + 1));
+    byId("restart").addEventListener("click", () => goTo(0));
+    goTo(0);
+  </script>
+</body>
+</html>
