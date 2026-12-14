@@ -1,11 +1,11 @@
 @ClinicApp_HostAddress = http://localhost:5010/api
 
-GET {{ClinicApp_HostAddress}}/appointments/?page=2
+GET {{ClinicApp_HostAddress}}/appointments/?
 Accept: application/json
 
 ###
 
-GET {{ClinicApp_HostAddress}}/appointments/3
+GET {{ClinicApp_HostAddress}}/appointments/2
 Accept: application/json
 
 ###
@@ -15,14 +15,14 @@ Accept: application/json
 Content-Type: application/json
 
 {
-    "doctorId": 103,
-    "patientId": 1112,
+    "doctorId": 102,
+    "patientId": 1111,
     "scheduledAt": "2026-12-16T16:00"
 }
 
 ###
 
-PATCH {{ClinicApp_HostAddress}}/appointments/5
+PATCH {{ClinicApp_HostAddress}}/appointments/2
 Accept: application/json
 Content-Type: application/json
 

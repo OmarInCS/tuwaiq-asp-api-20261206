@@ -9,6 +9,8 @@ namespace ClinicApp.DTOs
 
         public int DoctorId { get; set; }
 
+        public string DoctorName { get; set; } = null!;
+
         public int PatientId { get; set; }
 
         public DateTime ScheduledAt { get; set; }

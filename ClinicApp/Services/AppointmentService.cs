@@ -1,6 +1,7 @@
 using System;
 using ClinicApp.DTOs;
 using ClinicApp.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace ClinicApp.Services;
 
@@ -18,6 +19,7 @@ public class AppointmentService
 
 
         var initQuery = context.Appointments
+                    .Include(a => a.Doctor)
                     .Where(a => query.DoctorId == null || a.DoctorId == query.DoctorId)
                     .Where(a => query.PatientId == null || a.PatientId == query.PatientId)
                     .Where(a => query.Status == null || a.Status == query.Status)
@@ -42,7 +44,7 @@ public class AppointmentService
 
     public AppointmentReadDto? GetOne(int id)
     {
-        var fromDB = context.Appointments.SingleOrDefault(a => a.Id == id);
+        var fromDB = context.Appointments.Include(a => a.Doctor).SingleOrDefault(a => a.Id == id);
 
         if (fromDB == null)
         {
@@ -60,6 +62,7 @@ public class AppointmentService
 
         context.Appointments.Add(toDB);
         context.SaveChanges();
+        context.Entry(toDB).Reference(a => a.Doctor).Load();
 
         return toDB.ToReadDto();
     }
@@ -67,7 +70,7 @@ public class AppointmentService
 
     public AppointmentReadDto? Update(int id, AppointmentUpdateDto fromReq)
     {
-        var fromDB = context.Appointments.SingleOrDefault(a => a.Id == id);
+        var fromDB = context.Appointments.Include(a => a.Doctor).SingleOrDefault(a => a.Id == id);
 
         if (fromDB == null)
         {
