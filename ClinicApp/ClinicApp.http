@@ -3,6 +3,7 @@
 GET {{ClinicApp_HostAddress}}/appointments/?
 Accept: application/json
 
+
 ###
 
 GET {{ClinicApp_HostAddress}}/appointments/2

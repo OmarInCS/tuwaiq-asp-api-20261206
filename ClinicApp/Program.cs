@@ -5,6 +5,7 @@ using ClinicApp.Services;
 using Microsoft.AspNetCore.Mvc;
 using ClinicApp.Helpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,6 +21,8 @@ var connStr = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddDbContext<ClinicAppContext>(
     options => options.UseSqlite(connStr)
 );
+builder.Services.AddIdentity<IdentityUser, IdentityRole>()
+                .AddEntityFrameworkStores<ClinicAppContext>();
 
 // DI Container
 builder.Services.AddScoped<AppointmentService>();
@@ -38,6 +41,8 @@ app.UseHttpsRedirection();
 
 app.MapControllers();
 
+
+await AdminSeeder.SeedAdmin(app);
 
 app.Run();
 
