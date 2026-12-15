@@ -2,7 +2,7 @@
 
 GET {{ClinicApp_HostAddress}}/appointments/?
 Accept: application/json
-
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzZWI1NTNjMS00MGFkLTRjYTAtOTJiMS02OWI1ODA1MzJkMTkiLCJlbWFpbCI6ImFkbWluQGNsaW5pYy5kZW1vIiwiZXhwIjoxNzk3MzMyNTU2fQ.rro8DwQ2eTZ3v9Ag78BcmNjqLCsCYzoKSle1BFdkmTU
 
 ###
 
@@ -29,6 +29,17 @@ Content-Type: application/json
 
 {
     "status": "Completed"
+}
+
+###
+
+POST {{ClinicApp_HostAddress}}/accounts/login
+Accept: application/json
+Content-Type: application/json
+
+{
+    "Email": "admin@clinic.demo",
+    "Password": "Admin@123456"
 }
 
 ###
