@@ -31,3 +31,12 @@ Content-Type: application/json
 }
 
 ###
+
+POST {{ClinicApp_HostAddress}}/accounts/login
+Accept: application/json
+Content-Type: application/json
+
+{
+    "email": "admin@inic.demo",
+    "password": "Admin@123456"
+}
