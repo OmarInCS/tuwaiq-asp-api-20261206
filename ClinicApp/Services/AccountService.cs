@@ -1,8 +1,13 @@
 using System;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using ClinicApp.DTOs;
 using ClinicApp.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 namespace ClinicApp.Services;
 
@@ -40,6 +45,77 @@ public class AccountService
             throw new Exception("Invalid email or password!!");
         }
 
-        return new AccountTokenDto();
+        return await GenerateTokenAsync(user);
+    }
+
+
+    public async Task<AccountReadDto> CreateAsync(AccountCreateDto dto)
+    {
+        var user = await userManager.FindByEmailAsync(dto.Email);
+
+        if (user is not null)
+        {
+            throw new Exception("Account already exists!!");
+        }
+
+        user = new IdentityUser {
+            Email = dto.Email,
+            UserName = dto.Email,
+            PhoneNumber = dto.PhoneNumber
+        };
+
+        var result = await userManager.CreateAsync(user, dto.Password);
+
+        if (!result.Succeeded)
+        {
+            throw new Exception("Failed to create user!!");
+        }
+
+        result = await userManager.AddToRoleAsync(user, dto.Role);
+        if (!result.Succeeded)
+        {
+            throw new Exception("Failed to assin user to role!!");
+        }
+
+        return new AccountReadDto
+        {
+            Id = user.Id,
+            Email = user.Email,
+            PhoneNumber = user.PhoneNumber,
+            Role = dto.Role
+        };
+    }
+
+    private async Task<AccountTokenDto> GenerateTokenAsync(IdentityUser user)
+    {
+        var roles = await userManager.GetRolesAsync(user);
+        var role = roles.FirstOrDefault() ?? "";
+
+        var claims = new List<Claim>
+        {
+            new Claim(JwtRegisteredClaimNames.Sub, user.Id),
+            new Claim(JwtRegisteredClaimNames.Email, user.Email ?? ""),
+            new Claim(ClaimTypes.Role, role),
+        };
+
+        var expiresAt = DateTime.Now.AddMinutes(options.AccessTokenMinutes);
+        var credentials = new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.SigningKey)),
+            SecurityAlgorithms.HmacSha256
+        );
+
+        var token = new JwtSecurityToken(
+            claims: claims,
+            expires: expiresAt,
+            signingCredentials: credentials
+        );
+
+        var tokenStr = new JwtSecurityTokenHandler().WriteToken(token);
+
+        return new AccountTokenDto
+        {
+            Token = tokenStr,
+            ExpiresAt = expiresAt
+        };
     }
 }
