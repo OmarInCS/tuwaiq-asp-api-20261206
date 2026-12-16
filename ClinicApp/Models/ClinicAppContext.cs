@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ClinicApp.Models;
 
-public class ClinicAppContext : IdentityDbContext<IdentityUser>
+public class ClinicAppContext : IdentityDbContext<AppUser>
 {
     public DbSet<Appointment> Appointments { get; set; }
     public DbSet<Doctor> Doctors { get; set; }
