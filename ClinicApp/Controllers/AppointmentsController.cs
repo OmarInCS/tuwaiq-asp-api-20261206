@@ -1,6 +1,7 @@
 using ClinicApp.DTOs;
 using ClinicApp.Helpers;
 using ClinicApp.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
@@ -11,6 +12,7 @@ namespace ClinicApp.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [Authorize]
     public class AppointmentsController : ControllerBase
     {
         private readonly AppointmentService service;
@@ -50,6 +52,7 @@ namespace ClinicApp.Controllers
         [HttpPost]
         [ProducesResponseType<AppointmentReadDto>(StatusCodes.Status201Created)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [Authorize(Roles = "APP_ADMIN,FRONT_OFFICE")]
         public ActionResult Create(AppointmentCreateDto fromReq)
         {
             var dto = service.Create(fromReq);
@@ -61,6 +64,7 @@ namespace ClinicApp.Controllers
         [ProducesResponseType<AppointmentReadDto>(StatusCodes.Status200OK)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [Authorize(Roles = "APP_ADMIN,FRONT_OFFICE")]
         public ActionResult Update(int id, AppointmentUpdateDto fromReq)
         {
 
