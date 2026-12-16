@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using ClinicApp.DTOs;
 using ClinicApp.Helpers;
+using ClinicApp.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -14,13 +15,13 @@ namespace ClinicApp.Services;
 public class AccountService
 {
     private readonly JwtOptions options;
-    private readonly UserManager<IdentityUser> userManager;
-    private readonly SignInManager<IdentityUser> signInManager;
+    private readonly UserManager<AppUser> userManager;
+    private readonly SignInManager<AppUser> signInManager;
 
     public AccountService(
         IOptions<JwtOptions> options,
-        UserManager<IdentityUser> userManager,
-        SignInManager<IdentityUser> signInManager
+        UserManager<AppUser> userManager,
+        SignInManager<AppUser> signInManager
     )
     {
         this.options = options.Value;
@@ -58,10 +59,21 @@ public class AccountService
             throw new Exception("Account already exists!!");
         }
 
-        user = new IdentityUser {
+        if (dto.Role == AppRoles.DOCTOR.ToString() && dto.DoctorId is null)
+        {
+            throw new Exception("DoctorId must be provided!!");
+        }
+
+        if (dto.Role != AppRoles.DOCTOR.ToString() && dto.DoctorId is not null)
+        {
+            throw new Exception("DoctorId is for doctor role only!!");
+        }
+
+        user = new AppUser {
             Email = dto.Email,
             UserName = dto.Email,
-            PhoneNumber = dto.PhoneNumber
+            PhoneNumber = dto.PhoneNumber,
+            DoctorId = dto.DoctorId
         };
 
         var result = await userManager.CreateAsync(user, dto.Password);
@@ -86,7 +98,37 @@ public class AccountService
         };
     }
 
-    private async Task<AccountTokenDto> GenerateTokenAsync(IdentityUser user)
+
+    public async Task<AccountReadDto> DeleteAsync(string id)
+    {
+        var user = await userManager.FindByIdAsync(id);
+
+        if (user is null)
+        {
+            throw new Exception("Account not found!!");
+        }
+
+        var roles = await userManager.GetRolesAsync(user);
+        var role = roles.FirstOrDefault() ?? "";
+
+        var result = await userManager.DeleteAsync(user);
+
+        if (!result.Succeeded)
+        {
+            throw new Exception("Failed to delete user!!");
+        }
+
+        
+        return new AccountReadDto
+        {
+            Id = user.Id,
+            Email = user.Email ?? "",
+            PhoneNumber = user.PhoneNumber ?? "",
+            Role = role
+        };
+    }
+
+    private async Task<AccountTokenDto> GenerateTokenAsync(AppUser user)
     {
         var roles = await userManager.GetRolesAsync(user);
         var role = roles.FirstOrDefault() ?? "";

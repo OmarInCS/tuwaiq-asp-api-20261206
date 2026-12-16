@@ -52,5 +52,23 @@ namespace ClinicApp.Controllers
             
             return Created($"/accounts/{dto.Id}", dto);
         }
+
+
+        [HttpDelete("{id:guid}")]
+        [ProducesResponseType<AccountReadDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [Authorize(Roles = "APP_ADMIN")]
+        public async Task<ActionResult> Delete(string id)
+        {
+            AccountReadDto dto;
+            try {
+                dto = await service.DeleteAsync(id);
+            } catch(Exception ex)
+            {
+                return NotFound(ex.Message);
+            }
+            
+            return Ok(dto);
+        }
     }
 }

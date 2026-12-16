@@ -1,4 +1,5 @@
 using System;
+using ClinicApp.Models;
 using Microsoft.AspNetCore.Identity;
 
 namespace ClinicApp.Helpers;
@@ -8,7 +9,7 @@ public class AdminSeeder
     public static async Task SeedAdminUserAsync(WebApplication app)
     {
         var scope = app.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
         var adminEmail = app.Configuration["SeedAdmin:Email"]!;
         var adminPassword = app.Configuration["SeedAdmin:Password"]!;
@@ -17,7 +18,7 @@ public class AdminSeeder
 
         if (user is not null) return;
 
-        user = new IdentityUser
+        user = new AppUser
         {
             Email = adminEmail,
             UserName = adminEmail

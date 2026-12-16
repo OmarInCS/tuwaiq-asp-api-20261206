@@ -28,7 +28,7 @@ builder.Services.AddDbContext<ClinicAppContext>(
     options => options.UseSqlite(connStr)
 );
 
-builder.Services.AddIdentity<IdentityUser, IdentityRole>()
+builder.Services.AddIdentity<AppUser, IdentityRole>()
                 .AddEntityFrameworkStores<ClinicAppContext>();
 
 var jwt = jwtConfig.Get<JwtOptions>()!;

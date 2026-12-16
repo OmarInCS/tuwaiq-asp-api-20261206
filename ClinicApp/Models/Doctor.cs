@@ -11,4 +11,6 @@ public class Doctor
     public string Name { get; set; } = null!;
 
     public List<Appointment> Appointments { get; set; } = new();
+
+    public AppUser User { get; set; } = null!;
 }

@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Code change walkthrough</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #14263a;
+      --muted: #506078;
+      --accent: #075d53;
+      --paper: #f5f3ee;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 1360px; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    h1 { font-size: clamp(1.75rem, 4vw, 2.8rem); letter-spacing: -.04em; line-height: 1.08; margin: 0 0 .45rem; }
+    h2, p { margin: 0; }
+    header p, .status { color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 1.25rem 0 .7rem; }
+    button {
+      font: inherit; font-size: .875rem; font-weight: 650; color: var(--ink);
+      border: 1px solid #c7cfd4; border-radius: .55rem; background: white; padding: .45rem .8rem; cursor: pointer;
+    }
+    button:focus-visible, .code:focus-visible { outline: 3px solid #3686d0; outline-offset: 2px; }
+    button:disabled { opacity: .48; cursor: default; }
+    #play { background: var(--accent); color: white; min-width: 6.5rem; border-color: transparent; }
+    .status { margin-inline-start: auto; font-size: .85rem; font-variant-numeric: tabular-nums; }
+    .chapters { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
+    .chapters button { font-size: .78rem; padding: .32rem .63rem; }
+    .chapters [aria-current="step"] { color: var(--accent); background: #dcefe8; border-color: #87b8a9; }
+    .caption {
+      background: white; border: 1px solid #dce3e5; border-radius: .75rem;
+      border-inline-start: 4px solid var(--accent); padding: .75rem 1rem; min-height: 6.4rem; margin-bottom: .85rem;
+    }
+    .caption h2 { font-size: 1rem; margin-bottom: .2rem; }
+    .caption p { color: var(--muted); max-width: 85ch; font-size: .94rem; }
+    .caption p[dir="rtl"] { margin-left: auto; text-align: right; line-height: 1.85; }
+    .caption code { unicode-bidi: isolate; }
+    .file-bar h2 { direction: ltr; unicode-bidi: isolate; }
+    .editors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+    .editor { border-radius: .8rem; min-width: 0; overflow: hidden; border: 1px solid #2b4156; background: #111e2d; color: #dce7f4; }
+    .file-bar { background: #1b2d40; padding: .55rem .8rem; display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
+    .file-bar h2 { font: 650 .9rem/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+    .code { height: clamp(19rem, 49vh, 38rem); overflow: auto; overscroll-behavior: contain; margin: 0; padding: .6rem 0; }
+    .code code { display: block; min-width: max-content; font: .85rem/1.52 Consolas, "Liberation Mono", monospace; }
+    .line { display: block; min-height: 1.52em; padding: 0 .75rem 0 0; border-inline-start: 3px solid transparent; }
+    .line::before {
+      content: attr(data-number); display: inline-block; width: 3.15em; padding-inline-end: .95em;
+      text-align: right; color: #8ba3ba; user-select: none;
+    }
+    .focus { background: #243e5b; border-color: #78baff; }
+    .added { background: #164337; border-color: #74d5ad; }
+    .editing { background: #192c3f; border-color: #52769b; }
+    .awaiting-copy { visibility: hidden; }
+    .token-insert { background: #24604c; color: #e7fff2; border-radius: .15em; }
+    .token-delete { background: #783747; color: #ffe9ee; border-radius: .15em; text-decoration: line-through; }
+    .removing { background: #552c3c; border-color: #ee8a9d; text-decoration: line-through; }
+    .pending { display: grid; place-items: center; min-height: clamp(19rem, 49vh, 38rem); color: #a8bacd; padding: 1rem; text-align: center; }
+    .arrive { animation: appear .65s ease-out both; }
+    .transfer {
+      position: fixed; inset: 0 auto auto 0; z-index: 2; pointer-events: none;
+      border: 1px solid #8fe3ca; border-radius: .55rem; padding: .42rem .7rem;
+      background: #0d544a; color: white; font: 700 .8rem/1.4 system-ui, sans-serif;
+      box-shadow: 0 .4rem 1.2rem #07152350;
+    }
+    [hidden] { display: none !important; }
+    @keyframes appear { from { opacity: .2; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+    @media (max-width: 730px) {
+      .editors { grid-template-columns: 1fr; }
+      .code, .pending { height: 15.5rem; min-height: 15.5rem; }
+      .status { margin-inline-start: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { .arrive { animation: none; } }
+    .editors.single { grid-template-columns: minmax(0, 1fr); }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1 id="title"></h1><p id="intro"></p></header>
+    <div class="controls" aria-label="Animation controls">
+      <button id="play" type="button">Play</button>
+      <button id="back" type="button">Back</button>
+      <button id="next" type="button">Next</button>
+      <button id="restart" type="button">Restart</button>
+      <span id="status" class="status"></span>
+    </div>
+    <nav id="chapters" class="chapters" aria-label="Jump to a chapter"></nav>
+    <section class="caption" aria-live="polite" aria-atomic="true">
+      <h2 id="step-title"></h2>
+      <p id="step-text"></p>
+    </section>
+    <div id="editors" class="editors"></div>
+    <noscript>Enable JavaScript to play or step through this walkthrough.</noscript>
+  </main>
+  <script id="storyboard" type="application/json">{"title":"ClinicApp Account Changes","captionLanguage":"ar","captionDirection":"rtl","tokenDelay":145,"steps":[{"title":"Before","text":"تستخدم خدمة الحسابات |IdentityUser| لإنشاء المستخدمين. يحدّد طلب الإنشاء الدور، ولا يتضمّن معرّفًا لسجل الطبيب.","panes":[{"file":"ClinicApp/Services/AccountService.cs","startLine":58,"focus":[61,65],"code":"            throw new Exception(\"Account already exists!!\");\n        }\n\n        user = new IdentityUser {\n            Email = dto.Email,\n            UserName = dto.Email,\n            PhoneNumber = dto.PhoneNumber\n        };\n\n        var result = await userManager.CreateAsync(user, dto.Password);\n"},{"file":"ClinicApp/DTOs/AccountCreateDto.cs","startLine":17,"focus":[20,20],"code":"    public string PhoneNumber { get; set; } = null!;\n\n    [EnumDataType(typeof(AppRoles))]\n    public string Role { get; set; } = null!;\n}"}],"chapter":"Before"},{"title":"New model file","text":"تبدأ إضافة الربط بملف جديد لتعريف مستخدم التطبيق.","panes":[{"file":"ClinicApp/Models/ClinicAppContext.cs","startLine":6,"focus":[9,9],"code":"\nnamespace ClinicApp.Models;\n\npublic class ClinicAppContext : IdentityDbContext\u003cIdentityUser>\n{\n    public DbSet\u003cAppointment> Appointments { get; set; }\n    public DbSet\u003cDoctor> Doctors { get; set; }"},{"file":"ClinicApp/Models/AppUser.cs","code":"","pending":true}],"chapter":"User model"},{"title":"AppUser","text":"يرث |AppUser| خصائص |IdentityUser| ويضيف |DoctorId| القابل للقيمة الفارغة، وخاصية |Doctor| للوصول إلى سجل الطبيب المرتبط.","panes":[{"file":"ClinicApp/Models/AppUser.cs","startLine":1,"focus":[6,10],"code":"using System;\nusing Microsoft.AspNetCore.Identity;\n\nnamespace ClinicApp.Models;\n\npublic class AppUser : IdentityUser\n{\n    public int? DoctorId { get; set; }\n\n    public Doctor? Doctor { get; set; }\n}","tone":"added"}]},{"title":"Doctor navigation","text":"تتيح الخاصية |Doctor.User| الوصول إلى الحساب المرتبط من جهة الطبيب. يظهر طرفا العلاقة في النموذجين.","panes":[{"file":"ClinicApp/Models/AppUser.cs","startLine":4,"focus":[8,10],"code":"namespace ClinicApp.Models;\n\npublic class AppUser : IdentityUser\n{\n    public int? DoctorId { get; set; }\n\n    public Doctor? Doctor { get; set; }\n}"},{"file":"ClinicApp/Models/Doctor.cs","startLine":11,"focus":[15,15],"code":"    public string Name { get; set; } = null!;\n\n    public List\u003cAppointment> Appointments { get; set; } = new();\n\n    public AppUser User { get; set; } = null!;\n}","tone":"added"}]},{"title":"Database context","text":"يستخدم سياق قاعدة البيانات |AppUser| نوعًا للمستخدم، فيضمّن |EF Core| خصائصه في نموذج قاعدة البيانات.","panes":[{"file":"ClinicApp/Models/ClinicAppContext.cs","startLine":6,"focus":[9,9],"code":"\nnamespace ClinicApp.Models;\n\npublic class ClinicAppContext : IdentityDbContext\u003cAppUser>\n{\n    public DbSet\u003cAppointment> Appointments { get; set; }\n    public DbSet\u003cDoctor> Doctors { get; set; }"}],"rewrite":{"pane":0,"before":"public class ClinicAppContext : IdentityDbContext\u003cIdentityUser>"}},{"title":"Identity registration","text":"يسجّل التطبيق خدمات |Identity| باستخدام |AppUser| لكي تعمل مع نوع المستخدم الذي يديره سياق قاعدة البيانات.","panes":[{"file":"ClinicApp/Program.cs","startLine":28,"focus":[31,31],"code":"    options => options.UseSqlite(connStr)\n);\n\nbuilder.Services.AddIdentity\u003cAppUser, IdentityRole>()\n                .AddEntityFrameworkStores\u003cClinicAppContext>();\n\nvar jwt = jwtConfig.Get\u003cJwtOptions>()!;"}],"rewrite":{"pane":0,"before":"builder.Services.AddIdentity\u003cIdentityUser, IdentityRole>()"}},{"title":"Admin initialization","text":"يستورد مهيّئ المشرف |ClinicApp.Models|، ويطلب |UserManager\u003cAppUser>|، وينشئ حساب المشرف باستخدام |new AppUser|.","panes":[{"file":"ClinicApp/Helpers/AdminSeeder.cs","startLine":1,"focus":[2,21],"code":"using System;\nusing ClinicApp.Models;\nusing Microsoft.AspNetCore.Identity;\n\nnamespace ClinicApp.Helpers;\n\npublic class AdminSeeder\n{\n    public static async Task SeedAdminUserAsync(WebApplication app)\n    {\n        var scope = app.Services.CreateScope();\n        var userManager = scope.ServiceProvider.GetRequiredService\u003cUserManager\u003cAppUser>>();\n\n        var adminEmail = app.Configuration[\"SeedAdmin:Email\"]!;\n        var adminPassword = app.Configuration[\"SeedAdmin:Password\"]!;\n\n        var user = await userManager.FindByEmailAsync(adminEmail);\n\n        if (user is not null) return;\n\n        user = new AppUser\n        {\n            Email = adminEmail,\n            UserName = adminEmail\n        };\n","tone":"added"}]},{"title":"Service dependencies","text":"تستورد خدمة الحسابات النموذج الجديد. تستخدم حقول الخدمة ومعاملات مُنشئها |AppUser| مع مديري المستخدم وتسجيل الدخول.","panes":[{"file":"ClinicApp/Services/AccountService.cs","startLine":5,"focus":[8,24],"code":"using System.Text;\nusing ClinicApp.DTOs;\nusing ClinicApp.Helpers;\nusing ClinicApp.Models;\nusing Microsoft.AspNetCore.Identity;\nusing Microsoft.Extensions.Options;\nusing Microsoft.IdentityModel.Tokens;\n\nnamespace ClinicApp.Services;\n\npublic class AccountService\n{\n    private readonly JwtOptions options;\n    private readonly UserManager\u003cAppUser> userManager;\n    private readonly SignInManager\u003cAppUser> signInManager;\n\n    public AccountService(\n        IOptions\u003cJwtOptions> options,\n        UserManager\u003cAppUser> userManager,\n        SignInManager\u003cAppUser> signInManager\n    )\n    {\n        this.options = options.Value;","tone":"added"}]},{"title":"Token method signature","text":"يستقبل مولّد الرمز |AppUser| بعد تسجيل الدخول. تظهر في الرمز مطالبات معرّف الحساب وبريده ودوره.","panes":[{"file":"ClinicApp/Services/AccountService.cs","startLine":120,"focus":[131,131],"code":"\n        \n        return new AccountReadDto\n        {\n            Id = user.Id,\n            Email = user.Email ?? \"\",\n            PhoneNumber = user.PhoneNumber ?? \"\",\n            Role = role\n        };\n    }\n\n    private async Task\u003cAccountTokenDto> GenerateTokenAsync(AppUser user)\n    {\n        var roles = await userManager.GetRolesAsync(user);\n        var role = roles.FirstOrDefault() ?? \"\";\n\n        var claims = new List\u003cClaim>\n        {\n            new Claim(JwtRegisteredClaimNames.Sub, user.Id),\n            new Claim(JwtRegisteredClaimNames.Email, user.Email ?? \"\"),\n            new Claim(ClaimTypes.Role, role),\n        };\n"}],"rewrite":{"pane":0,"before":"    private async Task\u003cAccountTokenDto> GenerateTokenAsync(IdentityUser user)"}},{"title":"Creation request field","text":"يقبل |AccountCreateDto| الحقل |DoctorId| بصيغة عدد صحيح اختياري، وتحدّد الخدمة متى يصبح مطلوبًا.","panes":[{"file":"ClinicApp/DTOs/AccountCreateDto.cs","startLine":18,"focus":[22,22],"code":"\n    [EnumDataType(typeof(AppRoles))]\n    public string Role { get; set; } = null!;\n\n    public int? DoctorId { get; set; }\n\n}","tone":"added"}],"chapter":"Create account"},{"title":"Role validation","text":"ترفض الخدمة إنشاء حساب بدور |DOCTOR| إذا غاب |DoctorId|، وترفض إرسال الحقل مع أي دور آخر. يحدث التحقق قبل إنشاء الحساب.","panes":[{"file":"ClinicApp/Services/AccountService.cs","startLine":59,"focus":[62,72],"code":"            throw new Exception(\"Account already exists!!\");\n        }\n\n        if (dto.Role == AppRoles.DOCTOR.ToString() && dto.DoctorId is null)\n        {\n            throw new Exception(\"DoctorId must be provided!!\");\n        }\n\n        if (dto.Role != AppRoles.DOCTOR.ToString() && dto.DoctorId is not null)\n        {\n            throw new Exception(\"DoctorId is for doctor role only!!\");\n        }\n\n        user = new AppUser {\n            Email = dto.Email,\n            UserName = dto.Email,\n            PhoneNumber = dto.PhoneNumber,","tone":"added"}]},{"title":"Store the doctor link","text":"تنشئ الخدمة |AppUser| وتنسخ |DoctorId| من الطلب. يحفظ |UserManager| الحساب، ثم تسند الخدمة إليه الدور المطلوب.","panes":[{"file":"ClinicApp/Services/AccountService.cs","startLine":67,"focus":[72,77],"code":"        if (dto.Role != AppRoles.DOCTOR.ToString() && dto.DoctorId is not null)\n        {\n            throw new Exception(\"DoctorId is for doctor role only!!\");\n        }\n\n        user = new AppUser {\n            Email = dto.Email,\n            UserName = dto.Email,\n            PhoneNumber = dto.PhoneNumber,\n            DoctorId = dto.DoctorId\n        };\n\n        var result = await userManager.CreateAsync(user, dto.Password);\n\n        if (!result.Succeeded)\n        {"}],"rewrite":{"pane":0,"before":"        user = new IdentityUser {\n            Email = dto.Email,\n            UserName = dto.Email,\n            PhoneNumber = dto.PhoneNumber\n        };"}},{"title":"Generate the Migration","text":"من جذر المستودع، انتقل إلى |ClinicApp| وولّد الترحيل |UserDoctorColumn| بعد تعديل النموذج. ينشئ |EF Core| ملفات الترحيل ويحدّث لقطة النموذج تلقائيًا. إذا كان الترحيل موجودًا في نسختك، انتقل مباشرةً إلى خطوة التطبيق.","panes":[{"file":"Terminal · Repository Root","code":"cd ClinicApp\ndotnet ef migrations add UserDoctorColumn","focus":[2,2]}],"chapter":"Database","duration":14000},{"title":"Apply the Migration","text":"من مجلد |ClinicApp|، طبّق الترحيلات المعلّقة على قاعدة بيانات |SQLite|. يضيف |UserDoctorColumn| عمود |DoctorId| اختياريًا إلى |AspNetUsers|، ويربطه بـ |Doctors.Id|. يمنع الفهرس الفريد ربط أكثر من حساب بالطبيب نفسه.","panes":[{"file":"Terminal · ClinicApp","code":"dotnet ef database update","focus":[1,1]}],"duration":14500},{"title":"Delete account service","text":"تبحث |DeleteAsync| عن الحساب بالمعرّف، وتقرأ دوره الأول قبل الحذف. ترمي الخدمة استثناءً إذا غاب الحساب أو فشل الحذف، وتعيد بياناته عند النجاح.","panes":[{"file":"ClinicApp/Services/AccountService.cs","startLine":99,"focus":[102,127],"code":"    }\n\n\n    public async Task\u003cAccountReadDto> DeleteAsync(string id)\n    {\n        var user = await userManager.FindByIdAsync(id);\n\n        if (user is null)\n        {\n            throw new Exception(\"Account not found!!\");\n        }\n\n        var roles = await userManager.GetRolesAsync(user);\n        var role = roles.FirstOrDefault() ?? \"\";\n\n        var result = await userManager.DeleteAsync(user);\n\n        if (!result.Succeeded)\n        {\n            throw new Exception(\"Failed to delete user!!\");\n        }\n\n        \n        return new AccountReadDto\n        {\n            Id = user.Id,\n            Email = user.Email ?? \"\",\n            PhoneNumber = user.PhoneNumber ?? \"\",\n            Role = role\n        };\n    }\n","tone":"added"}],"chapter":"Delete account"},{"title":"Admin-only endpoint","text":"يستقبل |DELETE /api/accounts/{id}| معرّفًا بصيغة |GUID| ويتطلب دور |APP_ADMIN|. يعيد الإجراء |200| مع بيانات الحساب عند النجاح، ويحوّل الاستثناءات إلى |404| رغم أن سمات التوثيق تذكر |400|.","panes":[{"file":"ClinicApp/Controllers/AccountsController.cs","startLine":55,"focus":[57,71],"code":"\n\n        [HttpDelete(\"{id:guid}\")]\n        [ProducesResponseType\u003cAccountReadDto>(StatusCodes.Status200OK)]\n        [ProducesResponseType\u003cValidationProblemDetails>(StatusCodes.Status400BadRequest)]\n        [Authorize(Roles = \"APP_ADMIN\")]\n        public async Task\u003cActionResult> Delete(string id)\n        {\n            AccountReadDto dto;\n            try {\n                dto = await service.DeleteAsync(id);\n            } catch(Exception ex)\n            {\n                return NotFound(ex.Message);\n            }\n            \n            return Ok(dto);\n        }\n    }","tone":"added"}]},{"title":"Response fields","text":"تتضمّن استجابة الحذف |Id| و|Email| و|PhoneNumber| و|Role|. اقتصر تعديل ملف |AccountReadDto| على إضافة سطر فارغ.","panes":[{"file":"ClinicApp/DTOs/AccountReadDto.cs","startLine":5,"focus":[8,14],"code":"\npublic class AccountReadDto\n{\n    public string Id { get; set; } = null!;\n\n    public string Email { get; set; } = null!;\n\n    public string PhoneNumber { get; set; } = null!;\n\n    public string Role { get; set; } = null!;\n\n}"}]},{"title":"Login and appointments examples","text":"يتحوّل مثال تسجيل الدخول من حساب الطبيب إلى حساب المشرف، ويستخدم مثال طلب المواعيد رمزًا للمشرف أيضًا. يعرض الشرح الرموز وكلمات المرور بقيم محجوبة.","panes":[{"file":"ClinicApp/ClinicApp.http","startLine":2,"focus":[3,5],"code":"\nGET {{ClinicApp_HostAddress}}/appointments/?\nAccept: application/json\nAuthorization: Bearer \u003cadmin@clinic.demo JWT>\n","tone":"added"},{"file":"ClinicApp/ClinicApp.http","startLine":37,"focus":[42,43],"code":"POST {{ClinicApp_HostAddress}}/accounts/login\nAccept: application/json\nContent-Type: application/json\n\n{\n    \"email\": \"admin@clinic.demo\",\n    \"password\": \"\u003credacted>\"\n}\n\n\n###\n","tone":"added"}],"chapter":"HTTP examples"},{"title":"Create and delete examples","text":"يستخدم مثال الإنشاء رمز المشرف ويربط حساب الطبيب بالسجل |102|. يضيف الملف أيضًا مثالًا لحذف حساب برمز المشرف. تأتي بادئة |/api| من قيمة |ClinicApp_HostAddress|.","panes":[{"file":"ClinicApp/ClinicApp.http","startLine":48,"focus":[49,60],"code":"\nPOST {{ClinicApp_HostAddress}}/accounts/create\nAccept: application/json\nContent-Type: application/json\nAuthorization: Bearer \u003cadmin@clinic.demo JWT>\n\n{\n    \"email\": \"doctor@clinic.demo\",\n    \"password\": \"\u003credacted>\",\n    \"confirmPassword\": \"\u003credacted>\",\n    \"phoneNumber\": \"0501512521\",\n    \"role\": \"DOCTOR\",\n    \"doctorId\": 102\n}","tone":"added"},{"file":"ClinicApp/ClinicApp.http","startLine":64,"focus":[66,69],"code":"###\n\nDELETE  {{ClinicApp_HostAddress}}/accounts/bf29e805-e467-492b-8150-715d3a646862\nAccept: application/json\nContent-Type: application/json\nAuthorization: Bearer \u003cadmin@clinic.demo JWT>","tone":"added"}]}]}</script>
+  <script>
+    const byId = id => document.getElementById(id);
+    const { title, intro, captionLanguage = "en", captionDirection, tokenDelay = 200, steps } =
+      JSON.parse(byId("storyboard").textContent);
+    const editors = byId("editors");
+    const caption = byId("step-text");
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const chapterButtons = [];
+    const leadIn = 550;
+    let position = 0;
+    let playing = false;
+    let stepTimer;
+    let editTimer;
+    let nextEdit;
+    let flight;
+
+    document.title = byId("title").textContent = title;
+    byId("intro").textContent = intro ?? "";
+    caption.lang = captionLanguage;
+    caption.dir = captionDirection ?? (/^(ar|fa|he|ur)(-|$)/i.test(captionLanguage) ? "rtl" : "ltr");
+
+    function editFrames(before, after) {
+      const tokenize = value => value.match(/\n|[^\S\n]+|[\p{L}\p{N}_]+|[^\s]/gu) ?? [];
+      const original = tokenize(before);
+      const target = tokenize(after);
+      const shared = Array.from({ length: original.length + 1 }, () => new Uint16Array(target.length + 1));
+      for (let row = original.length - 1; row >= 0; row--) {
+        for (let column = target.length - 1; column >= 0; column--) {
+          shared[row][column] = original[row] === target[column]
+            ? 1 + shared[row + 1][column + 1]
+            : Math.max(shared[row + 1][column], shared[row][column + 1]);
+        }
+      }
+      const frames = [];
+      let prefix = "";
+      let row = 0;
+      let column = 0;
+      while (row < original.length || column < target.length) {
+        if (row < original.length && original[row] === target[column]) {
+          prefix += original[row++];
+          column++;
+          continue;
+        }
+        // Keep shared tokens in place while showing each changed token at the edit point.
+        const remove = row < original.length &&
+          (column === target.length || shared[row + 1][column] >= shared[row][column + 1]);
+        const start = prefix.length;
+        const token = remove ? original[row] : target[column++];
+        if (!remove) prefix += token;
+        if (token.trim()) {
+          frames.push({
+            value: prefix + original.slice(row).join(""),
+            mark: { start, end: start + token.length, kind: remove ? "delete" : "insert" }
+          });
+        }
+        if (remove) row++;
+      }
+      return frames;
+    }
+
+    function paneBounds(pane) {
+      return pane.focus.map(line => line - (pane.startLine ?? 1));
+    }
+
+    function rewriteParts(pane) {
+      const lines = pane.code.split("\n");
+      const [first, last] = paneBounds(pane);
+      return {
+        first,
+        before: lines.slice(0, first),
+        focus: lines.slice(first, last + 1).join("\n"),
+        after: lines.slice(last + 1)
+      };
+    }
+
+    function renderLines(view, pane, style, frame, follow = false) {
+      let lines = pane.code.split("\n");
+      let bounds = pane.focus && paneBounds(pane);
+      let offset = 0;
+      if (frame) {
+        const parts = rewriteParts(pane);
+        const changed = frame.value.split("\n");
+        lines = [...parts.before, ...changed, ...parts.after];
+        bounds = [parts.first, parts.first + changed.length - 1];
+      }
+      const content = document.createDocumentFragment();
+      let target;
+      for (const [index, value] of lines.entries()) {
+        const line = document.createElement("span");
+        line.className = "line";
+        line.dataset.number = index + (pane.startLine ?? 1);
+        if (bounds && index >= bounds[0] && index <= bounds[1]) {
+          line.classList.add(style);
+          const mark = frame?.mark;
+          if (mark && mark.start >= offset && mark.start < offset + value.length) {
+            const edit = document.createElement("span");
+            edit.className = "token-" + mark.kind;
+            edit.textContent = value.slice(mark.start - offset, mark.end - offset);
+            line.append(value.slice(0, mark.start - offset), edit, value.slice(mark.end - offset));
+            target = line;
+          } else {
+            line.textContent = value;
+            target ??= line;
+          }
+          offset += value.length + 1;
+        } else {
+          line.textContent = value;
+        }
+        content.append(line);
+      }
+      const previous = view.pre.scrollTop;
+      view.code.replaceChildren(content);
+      view.pre.scrollTop = previous;
+      if (!target) return;
+      const item = target.getBoundingClientRect();
+      const box = view.pre.getBoundingClientRect();
+      if (!follow || item.top < box.top + 10 || item.bottom > box.bottom - 12) {
+        view.pre.scrollTop += item.top - box.top - 32;
+      }
+    }
+
+    function createPane(pane) {
+      const section = document.createElement("section");
+      section.className = "editor";
+      const bar = document.createElement("div");
+      bar.className = "file-bar";
+      const name = document.createElement("h2");
+      name.textContent = pane.file;
+      bar.append(name);
+      const pre = document.createElement("pre");
+      pre.className = "code";
+      pre.dir = "ltr";
+      pre.tabIndex = 0;
+      pre.setAttribute("aria-label", pane.file);
+      const code = document.createElement("code");
+      pre.append(code);
+      const pending = document.createElement("div");
+      pending.className = "pending";
+      pending.textContent = "This file will appear here.";
+      pending.hidden = !pane.pending;
+      pre.hidden = Boolean(pane.pending);
+      section.append(bar, pre, pending);
+      return { section, pre, code };
+    }
+
+    function flyCopy(views, transfer) {
+      const origin = views[transfer.from].code.querySelector(".focus");
+      const destination = views[transfer.to].code.querySelector(".awaiting-copy");
+      const reveal = () => {
+        for (const line of views[transfer.to].code.querySelectorAll(".awaiting-copy")) {
+          line.classList.replace("awaiting-copy", "added");
+        }
+      };
+      if (!origin || !destination || reducedMotion.matches) return reveal();
+      const chip = document.createElement("div");
+      chip.className = "transfer";
+      chip.textContent = transfer.label ? "Copying " + transfer.label : "Copying code";
+      chip.setAttribute("aria-hidden", "true");
+      document.body.append(chip);
+      if (!chip.animate) {
+        chip.remove();
+        return reveal();
+      }
+      const point = node => {
+        const rect = node.getBoundingClientRect();
+        const x = Math.max(8, Math.min(rect.left + 44, innerWidth - chip.offsetWidth - 8));
+        const y = Math.max(8, Math.min(rect.top + 10, innerHeight - chip.offsetHeight - 8));
+        return "translate(" + x + "px, " + y + "px)";
+      };
+      const animation = chip.animate([
+        { transform: point(origin), opacity: .3 },
+        { transform: point(destination), opacity: 1 }
+      ], { duration: 1550, easing: "ease-in-out" });
+      flight = { chip, animation };
+      animation.onfinish = () => {
+        flight = undefined;
+        chip.remove();
+        reveal();
+      };
+    }
+
+    function renderStep() {
+      const step = steps[position];
+      clearTimeout(editTimer);
+      nextEdit = undefined;
+      flight?.animation.cancel();
+      flight?.chip.remove();
+      flight = undefined;
+      byId("step-title").textContent = step.title;
+      caption.replaceChildren(...step.text.split("|").map((part, index) => {
+        if (index % 2 === 0) return document.createTextNode(part);
+        const inline = document.createElement("code");
+        inline.dir = "ltr";
+        inline.textContent = part;
+        return inline;
+      }));
+      byId("status").textContent = "Step " + (position + 1) + " of " + steps.length;
+      byId("back").disabled = position === 0;
+      byId("next").disabled = position === steps.length - 1;
+      let chapter;
+      for (const item of chapterButtons) {
+        item.button.removeAttribute("aria-current");
+        if (item.index <= position) chapter = item;
+      }
+      chapter?.button.setAttribute("aria-current", "step");
+
+      const views = step.panes.map(createPane);
+      editors.classList.toggle("single", views.length === 1);
+      editors.replaceChildren(...views.map(view => view.section));
+      let duration = step.duration ?? 6500;
+      step.panes.forEach((pane, index) => {
+        const view = views[index];
+        if (pane.pending) return;
+        const previousPanes = steps[position - 1]?.panes;
+        if (previousPanes && !previousPanes.some(previous => previous.file === pane.file && !previous.pending)) {
+          view.section.classList.add("arrive");
+        }
+        if (step.rewrite?.pane === index && !reducedMotion.matches) {
+          const frames = editFrames(step.rewrite.before, rewriteParts(pane).focus);
+          if (frames.length) {
+            renderLines(view, pane, "editing", { value: step.rewrite.before });
+            let frameIndex = 0;
+            nextEdit = () => {
+              const frame = frames[frameIndex++];
+              renderLines(view, pane, frame ? "editing" : "added", frame, Boolean(frame));
+              if (frame) editTimer = setTimeout(nextEdit, tokenDelay);
+              else nextEdit = undefined;
+            };
+            editTimer = setTimeout(nextEdit, leadIn);
+            duration = Math.max(duration, leadIn + frames.length * tokenDelay + 3300);
+            return;
+          }
+        }
+        const style = step.transfer?.to === index ? "awaiting-copy"
+          : step.transfer?.from === index ? "focus"
+          : step.rewrite?.pane === index ? "added"
+          : pane.tone ?? "focus";
+        renderLines(view, pane, style);
+      });
+      if (step.transfer) {
+        flyCopy(views, step.transfer);
+        duration = Math.max(duration, 4300);
+      }
+      return duration;
+    }
+
+    let stepDuration;
+    function setPlaying(value) {
+      playing = value;
+      clearTimeout(stepTimer);
+      byId("play").textContent = playing ? "Pause" : position === steps.length - 1 ? "Replay" : "Play";
+      if (playing) {
+        stepTimer = setTimeout(() => {
+          if (position === steps.length - 1) setPlaying(false);
+          else goTo(position + 1, true);
+        }, stepDuration);
+      }
+    }
+
+    function goTo(index, autoplay = false) {
+      position = index;
+      stepDuration = renderStep();
+      setPlaying(autoplay);
+    }
+
+    for (const [index, step] of steps.entries()) {
+      if (!step.chapter) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = step.chapter;
+      button.addEventListener("click", () => goTo(index));
+      byId("chapters").append(button);
+      chapterButtons.push({ index, button });
+    }
+    byId("chapters").hidden = !chapterButtons.length;
+    byId("play").addEventListener("click", () => {
+      if (!playing && position === steps.length - 1) return goTo(0, true);
+      if (playing) {
+        flight?.animation.pause();
+        clearTimeout(editTimer);
+      } else {
+        flight?.animation.play();
+        if (nextEdit) {
+          clearTimeout(editTimer);
+          editTimer = setTimeout(nextEdit, tokenDelay);
+        }
+      }
+      setPlaying(!playing);
+    });
+    byId("back").addEventListener("click", () => goTo(position - 1));
+    byId("next").addEventListener("click", () => goTo(position + 1));
+    byId("restart").addEventListener("click", () => goTo(0));
+    goTo(0);
+  </script>
+</body>
+</html>
