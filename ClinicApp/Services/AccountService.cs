@@ -17,16 +17,21 @@ public class AccountService
     private readonly JwtOptions options;
     private readonly UserManager<AppUser> userManager;
     private readonly SignInManager<AppUser> signInManager;
+    private readonly ProfilePhotoStorage photos;
+    // Coordinate opening the current file with account and photo updates in this process.
+    private static readonly SemaphoreSlim PhotoChanges = new(1);
 
     public AccountService(
         IOptions<JwtOptions> options,
         UserManager<AppUser> userManager,
-        SignInManager<AppUser> signInManager
+        SignInManager<AppUser> signInManager,
+        ProfilePhotoStorage photos
     )
     {
         this.options = options.Value;
         this.userManager = userManager;
         this.signInManager = signInManager;
+        this.photos = photos;
     }
 
 
@@ -101,6 +106,19 @@ public class AccountService
 
     public async Task<AccountReadDto> DeleteAsync(string id)
     {
+        await PhotoChanges.WaitAsync();
+        try
+        {
+            return await DeleteAccountAsync(id);
+        }
+        finally
+        {
+            PhotoChanges.Release();
+        }
+    }
+
+    private async Task<AccountReadDto> DeleteAccountAsync(string id)
+    {
         var user = await userManager.FindByIdAsync(id);
 
         if (user is null)
@@ -118,7 +136,8 @@ public class AccountService
             throw new Exception("Failed to delete user!!");
         }
 
-        
+        photos.Delete(user.PhotoFileName);
+
         return new AccountReadDto
         {
             Id = user.Id,
@@ -127,6 +146,78 @@ public class AccountService
             Role = role
         };
     }
+
+    public async Task<(Stream Content, string ContentType)?> GetPhotoAsync(string id, CancellationToken cancellationToken)
+    {
+        await PhotoChanges.WaitAsync(cancellationToken);
+        try
+        {
+            var user = await userManager.FindByIdAsync(id);
+            return user is null ? null : photos.Open(user.PhotoFileName);
+        }
+        finally
+        {
+            PhotoChanges.Release();
+        }
+    }
+
+    public async Task<PhotoUpdateResult> ReplacePhotoAsync(string id, IFormFile file, CancellationToken cancellationToken)
+    {
+        var extension = ProfilePhotoStorage.GetValidatedExtension(file);
+        if (extension is null) return PhotoUpdateResult.InvalidImage;
+
+        await PhotoChanges.WaitAsync(cancellationToken);
+        try
+        {
+            var user = await userManager.FindByIdAsync(id);
+            if (user is null) return PhotoUpdateResult.AccountNotFound;
+
+            var fileName = await photos.SaveAsync(file, extension, cancellationToken);
+            await SetPhotoFileNameAsync(user, fileName);
+            return PhotoUpdateResult.Updated;
+        }
+        finally
+        {
+            PhotoChanges.Release();
+        }
+    }
+
+    public async Task<bool> RemovePhotoAsync(string id, CancellationToken cancellationToken)
+    {
+        await PhotoChanges.WaitAsync(cancellationToken);
+        try
+        {
+            var user = await userManager.FindByIdAsync(id);
+            if (user is null) return false;
+
+            if (user.PhotoFileName is not null) await SetPhotoFileNameAsync(user, null);
+            return true;
+        }
+        finally
+        {
+            PhotoChanges.Release();
+        }
+    }
+
+    private async Task SetPhotoFileNameAsync(AppUser user, string? fileName)
+    {
+        var previousFileName = user.PhotoFileName;
+        user.PhotoFileName = fileName;
+        try
+        {
+            var result = await userManager.UpdateAsync(user);
+            if (!result.Succeeded) throw new InvalidOperationException("Failed to update the account photo.");
+        }
+        catch
+        {
+            photos.Delete(fileName);
+            throw;
+        }
+
+        photos.Delete(previousFileName);
+    }
+
+    public enum PhotoUpdateResult { Updated, InvalidImage, AccountNotFound }
 
     private async Task<AccountTokenDto> GenerateTokenAsync(AppUser user)
     {

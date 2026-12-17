@@ -1,4 +1,36 @@
 @ClinicApp_HostAddress = http://localhost:5010/api
+@PhotoAccountId = replace-with-account-id
+@PhotoAccessToken = replace-with-owner-or-admin-token
+
+###
+
+# Apply the EF migrations before starting the app. Retain the writable
+# App_Data/profile-photos folder alongside SQLite, or set ProfilePhotos__Directory.
+# Use the ID from account creation and the token from login.
+GET {{ClinicApp_HostAddress}}/accounts/{{PhotoAccountId}}/photo
+Authorization: Bearer {{PhotoAccessToken}}
+
+###
+
+# Upload or replace with a JPEG or PNG file up to 2 MiB and 16 megapixels.
+PUT {{ClinicApp_HostAddress}}/accounts/{{PhotoAccountId}}/photo
+Authorization: Bearer {{PhotoAccessToken}}
+Content-Type: multipart/form-data; boundary=clinic-profile-photo
+
+--clinic-profile-photo
+Content-Disposition: form-data; name="photo"; filename="sample.png"
+Content-Type: image/png
+
+< ./Assets/default-profile-photo.png
+--clinic-profile-photo--
+
+###
+
+# Repeating this request leaves the account on the shared default.
+DELETE {{ClinicApp_HostAddress}}/accounts/{{PhotoAccountId}}/photo
+Authorization: Bearer {{PhotoAccessToken}}
+
+###
 
 GET {{ClinicApp_HostAddress}}/appointments/?
 Accept: application/json

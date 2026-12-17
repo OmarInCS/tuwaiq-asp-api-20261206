@@ -52,6 +52,7 @@ builder.Services.AddAuthentication(options =>
 // DI Container
 builder.Services.AddScoped<AppointmentService>();
 builder.Services.AddScoped<AccountService>();
+builder.Services.AddSingleton<ProfilePhotoStorage>();
 
 
 var app = builder.Build();

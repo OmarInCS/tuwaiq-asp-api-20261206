@@ -2,3 +2,5 @@ ClinicApp/obj/*
 ClinicApp/bin/*
 references/Chapter_01_Fundamentals_of_Web_APIs.pptx
 ClinicApp/clinic.db
+/ClinicApp/App_Data/profile-photos/
+/App_Data/profile-photos/
